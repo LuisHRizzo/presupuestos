@@ -1,33 +1,54 @@
-version: '3.8'
-
 # ─────────────────────────────────────────────────────────
-# IOTEC / 01Infinito — Sistema de Cotización Ágil
+# IOTEK SOLUCIONES S.A. — Sistema de Cotización Ágil
 #
-# NOTA para Coolify:
-#   Los puertos NO se mapean aquí — Coolify los gestiona
-#   automáticamente con Traefik. Configurar el puerto en
-#   la UI de Coolify apuntando al servicio "frontend" port 80.
-#
-# Arranque local (sin Coolify):
+# Arranque:
 #   docker compose up --build
-#   → frontend en http://localhost:3000
-#   → backend  en http://localhost:3001
+#   → frontend: http://localhost:3000
+#   → backend:  http://localhost:3001
+#   → postgres: localhost:5432
 # ─────────────────────────────────────────────────────────
 
 services:
 
-  # ── Backend — Node.js + Prisma + SQLite ───────────────
+  # ── Base de datos — PostgreSQL 16 ─────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: iotec-postgres
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-iotec}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-iotec_dev_password}"
+      POSTGRES_DB: "${POSTGRES_DB:-iotec_presupuestos}"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-iotec} -d ${POSTGRES_DB:-iotec_presupuestos}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+
+  # ── Backend — Node.js + Prisma + PostgreSQL ───────────
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: iotec-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      DATABASE_URL: "file:/app/data/prod.db"
-      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      DATABASE_URL: "${DATABASE_URL:-postgresql://iotec:iotec_dev_password@postgres:5432/iotec_presupuestos?schema=public}"
+      JWT_SECRET: "${JWT_SECRET:-iotec-secret-dev-only}"
+      ADMIN_NAME: "${ADMIN_NAME:-Administrador IOTEK}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@iotek.com.ar}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-Admin1234!}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.groq.com/openai/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-qwen/qwen3.8-27b}"
       NODE_ENV: "production"
-    volumes:
-      - db-data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:3001/health || exit 1"]
       interval: 20s
@@ -35,8 +56,8 @@ services:
       retries: 5
       start_period: 90s
     restart: unless-stopped
-    expose:
-      - "3001"
+    ports:
+      - "3001:3001"
 
   # ── Frontend — Nginx sirviendo Vite build ─────────────
   frontend:
@@ -47,10 +68,10 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
-    expose:
-      - "80"
+    ports:
+      - "3000:80"
 
-# ── Volumen para la DB SQLite ──────────────────────────
+# ── Volumen para PostgreSQL ─────────────────────────────
 volumes:
-  db-data:
+  pg-data:
     driver: local

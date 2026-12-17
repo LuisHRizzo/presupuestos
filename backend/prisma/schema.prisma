@@ -6,46 +6,332 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-model ImportBatch {
-  id        Int       @id @default(autoincrement())
-  filename  String
-  createdAt DateTime  @default(now())
-  status    String    @default("SUCCESS")
-  proveedor String?
-  products  Product[]
+enum Role {
+  ADMIN
+  PM
+  INSTALADOR
 }
 
+enum QuoteStatus {
+  DRAFT
+  SENT
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum SaleMode {
+  IOTEC
+  VENTA_RAPIDA
+}
+
+enum Currency {
+  USD
+  ARS
+}
+
+enum QuoteItemType {
+  PRODUCT
+  SERVICE
+  EXTRA
+}
+
+enum OpportunityStage {
+  LEAD
+  RELEVAMIENTO
+  COTIZACION
+  NEGOCIACION
+  GANADA
+  PERDIDA
+}
+
+enum ActivityType {
+  LLAMADA
+  WHATSAPP
+  VISITA_TECNICA
+  REUNION
+  EMAIL
+  NOTA
+}
+
+enum ProjectStatus {
+  PLANIFICACION
+  COMPRAS_ACOPIO
+  EN_OBRA
+  PUESTA_EN_MARCHA
+  ENTREGADO
+  EN_GARANTIA
+  PAUSADO
+}
+
+enum TaskStatus {
+  PENDIENTE
+  EN_PROGRESO
+  BLOQUEADA
+  COMPLETADA
+}
+
+enum TaskPriority {
+  BAJA
+  MEDIA
+  ALTA
+  URGENTE
+}
+
+enum MaterialStatus {
+  PENDIENTE
+  PEDIDO
+  EN_DEPOSITO
+  EN_OBRA
+  ENTREGADO
+}
+
+enum InvoiceDirection {
+  EMITIDA
+  RECIBIDA
+}
+
+enum InvoiceType {
+  FACTURA_A
+  FACTURA_B
+  FACTURA_C
+  NOTA_CREDITO
+  NOTA_DEBITO
+}
+
+enum InvoiceStatus {
+  PENDIENTE
+  PARCIAL
+  PAGADA
+  VENCIDA
+  ANULADA
+}
+
+enum ExpenseCategory {
+  VIATICOS
+  FLETE
+  MANO_OBRA
+  MATERIALES_MENORES
+  PEAJES
+  OTRO
+}
+
+enum SubscriptionFrequency {
+  MENSUAL
+  TRIMESTRAL
+  SEMESTRAL
+  ANUAL
+}
+
+enum SubscriptionAdjustment {
+  NONE
+  USD_TC
+  IPC_PCT
+}
+
+enum SubscriptionPeriodStatus {
+  PENDIENTE
+  FACTURADO
+  COBRADO
+}
+
+// Configuración global del sistema (singleton id=1)
+model SystemConfig {
+  id                 Int      @id @default(1)
+  referenceMarkupPct Float    @default(30)
+  defaultUsdRate     Float    @default(1200)
+  companyName        String   @default("IOTEK SOLUCIONES S.A.")
+  companyTagline     String   @default("Soluciones en Seguridad, Control de Accesos y Domótica")
+  companyCuit        String   @default("30-71830403-9")
+  companyAddress     String   @default("Ciudad Autónoma de Buenos Aires, República Argentina")
+  quoteValidityDays       Int      @default(30)
+  priceStaleDays          Int      @default(60)
+  defaultIibbRatePct      Float    @default(3.5)
+  defaultGananciasRatePct Float    @default(30)
+  offerLetterSystemPrompt String?
+  updatedAt               DateTime @updatedAt
+}
+
+// Proveedores de equipamiento / insumos
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  nombre    String   @unique
+  contacto  String?
+  telefono  String?
+  email     String?
+  notas     String?
+  activo           Boolean           @default(true)
+  projectMaterials ProjectMaterial[]
+  invoices         ProjectInvoice[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+// Usuarios con acceso a la plataforma (gestionados por Admin)
+model User {
+  id               Int           @id @default(autoincrement())
+  nombre           String
+  email            String        @unique
+  password         String
+  role             Role          @default(INSTALADOR)
+  defaultMarkupPct Float         @default(0)
+  activo           Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  clients          Client[]
+  quotes           Quote[]
+  importBatches    ImportBatch[]
+  opportunities    Opportunity[]
+  activities       Activity[]
+  managedProjects  Project[]        @relation("ProjectManager")
+  assignedTasks    ProjectTask[]    @relation("TaskAssignee")
+  taskTimeLogs     TaskTimeLog[]
+  projectInvoices  ProjectInvoice[]
+  projectExpenses  ProjectExpense[]
+  auditLogs        AuditLog[]
+}
+
+// Clientes (CRM)
+model Client {
+  id            Int           @id @default(autoincrement())
+  nombre        String
+  cuit          String?
+  direccion     String?
+  telefono      String?
+  email         String?
+  notas         String?
+  ownerId       Int
+  owner         User          @relation(fields: [ownerId], references: [id])
+  quotes        Quote[]
+  contacts      Contact[]
+  opportunities Opportunity[]
+  activities    Activity[]
+  projects      Project[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+// Contactos dentro de un Cliente
+model Contact {
+  id            Int           @id @default(autoincrement())
+  clientId      Int
+  client        Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  nombre        String
+  cargo         String?
+  telefono      String?
+  email         String?
+  esPrincipal   Boolean       @default(false)
+  notas         String?
+  opportunities Opportunity[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+// Oportunidades del Embudo de Ventas
+model Opportunity {
+  id                  Int              @id @default(autoincrement())
+  title               String
+  clientId            Int
+  client              Client           @relation(fields: [clientId], references: [id])
+  contactId           Int?
+  contact             Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  ownerId             Int
+  owner               User             @relation(fields: [ownerId], references: [id])
+  stage               OpportunityStage @default(LEAD)
+  probability         Int              @default(10)
+  estimatedAmount     Float            @default(0)
+  currency            Currency         @default(USD)
+  source              String?
+  expectedCloseDate   DateTime?
+  nextFollowUpAt      DateTime?
+  notes               String?
+  lostReason          String?
+  wonAt               DateTime?
+  hasPurchaseOrder    Boolean          @default(false)
+  purchaseOrderNumber String?
+  purchaseOrderDate   DateTime?
+  quotes              Quote[]
+  activities          Activity[]
+  projects            Project[]
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+}
+
+// Bitácora de actividades y seguimientos
+model Activity {
+  id            Int          @id @default(autoincrement())
+  type          ActivityType @default(NOTA)
+  summary       String
+  dueAt         DateTime?
+  completed     Boolean      @default(true)
+  completedAt   DateTime?
+  opportunityId Int?
+  opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  clientId      Int?
+  client        Client?      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userId        Int
+  user          User         @relation(fields: [userId], references: [id])
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+// Historial de importaciones de listas Excel
+model ImportBatch {
+  id           Int       @id @default(autoincrement())
+  filename     String
+  proveedor    String?
+  status       String    @default("SUCCESS")
+  totalRows    Int       @default(0)
+  updatedCount Int       @default(0)
+  errorCount   Int       @default(0)
+  errorsJson   String?
+  userId       Int?
+  user         User?     @relation(fields: [userId], references: [id])
+  createdAt    DateTime  @default(now())
+
+  products     Product[]
+}
+
+// Catálogo de productos físicos
 model Product {
   id            Int         @id @default(autoincrement())
   codigo        String      @unique
   descripcion   String
   marca         String?
+  categoria     String?
   proveedor     String?     // "BIGDIPPER", "HIKVISION", "ACUBOX", "GENERICO"
-  precioPartner Float?
+  costoBaseUsd  Float       @default(0)
   precioGremio  Float?
   precioPmp     Float?
-  iva           Float?
-  stockTotal    Int         @default(0)
+  iva           Float       @default(21)
+  stockTotal     Int         @default(0)
+  activo         Boolean     @default(true)
+  priceUpdatedAt DateTime    @default(now())
 
-  importBatchId Int
+  importBatchId  Int
   importBatch   ImportBatch @relation(fields: [importBatchId], references: [id])
   kitItems      KitItem[]
+  updatedAt     DateTime    @updatedAt
 }
 
 // Ítems de servicio (horas de soporte, ingeniería, jornadas de instalación)
 model ServiceItem {
-  id          Int       @id @default(autoincrement())
-  codigo      String    @unique
-  descripcion String
-  tipo        String    // "HORAS_SOPORTE", "INGENIERIA", "JORNADA_INSTALACION"
-  precio      Float
-  unidad      String    // "hora", "jornada", "media jornada"
-  activo      Boolean   @default(true)
-  kitItems    KitItem[]
+  id           Int       @id @default(autoincrement())
+  codigo       String    @unique
+  descripcion  String
+  tipo         String    // "HORAS_SOPORTE", "INGENIERIA", "JORNADA_INSTALACION"
+  costoBaseUsd Float     @default(0)
+  iva          Float     @default(21)
+  unidad       String    // "hora", "jornada", "media jornada", "pack", "servicio"
+  activo         Boolean   @default(true)
+  priceUpdatedAt DateTime  @default(now())
+  kitItems       KitItem[]
+  updatedAt    DateTime  @updatedAt
 }
 
 // Kits de productos y servicios agrupados
@@ -55,6 +341,8 @@ model Kit {
   descripcion String?
   activo      Boolean   @default(true)
   items       KitItem[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model KitItem {
@@ -68,12 +356,288 @@ model KitItem {
   cantidad  Int          @default(1)
 }
 
-// Agentes comerciales con acceso a la plataforma
-model User {
-  id        Int      @id @default(autoincrement())
-  nombre    String
-  email     String   @unique
-  password  String   // bcrypt hash
-  activo    Boolean  @default(true)
-  createdAt DateTime @default(now())
+// Presupuestos / Propuestas Comerciales persistidas
+model Quote {
+  id                 Int         @id @default(autoincrement())
+  numero             String      @unique
+  version            Int         @default(1)
+  parentQuoteId      Int?
+  status             QuoteStatus @default(DRAFT)
+  modalidad          SaleMode    @default(IOTEC)
+  currency           Currency    @default(USD)
+  exchangeRate       Float       @default(1)
+  referenceMarkupPct Float       @default(30)
+  sellerMarkupPct    Float       @default(0)
+
+  projectName        String?
+  projectDescription String?
+  scope              String?
+  outOfScope         String?
+  solution           String?
+  proposalData       Json?
+  offerLetter        String?
+  notes              String?
+  validUntil         DateTime?
+
+  subtotal           Float       @default(0)
+  totalIva           Float       @default(0)
+  total              Float       @default(0)
+  shareToken         String      @unique @default(cuid())
+
+  clientId           Int?
+  client             Client?      @relation(fields: [clientId], references: [id])
+  opportunityId      Int?
+  opportunity        Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  userId             Int
+  user               User        @relation(fields: [userId], references: [id])
+  items              QuoteItem[]
+  projects           Project[]
+
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+}
+
+model QuoteItem {
+  id                  Int           @id @default(autoincrement())
+  quoteId             Int
+  quote               Quote         @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  itemType            QuoteItemType
+  productId           Int?
+  serviceId           Int?
+  codigo              String
+  descripcion         String
+  marca               String?
+  unidad              String?
+  optionGroup         String?
+
+  costoBaseUsd        Float         @default(0)
+  referenceMarkupPct  Float?
+  precioReferenciaUsd Float         @default(0)
+  precioUnitario      Float         @default(0)
+  descuentoPct        Float         @default(0)
+  ivaPct              Float         @default(21)
+  ivaAmount           Float         @default(0)
+  cantidad            Int           @default(1)
+  subtotal            Float         @default(0)
+  totalLinea          Float         @default(0)
+}
+
+// ── FASE 2: PROYECTOS, TAREAS Y MATERIALES ─────────────
+
+model Project {
+  id             Int               @id @default(autoincrement())
+  code           String            @unique
+  name           String
+  description    String?
+  status         ProjectStatus     @default(PLANIFICACION)
+  clientId       Int
+  client         Client            @relation(fields: [clientId], references: [id])
+  opportunityId  Int?
+  opportunity    Opportunity?      @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  quoteId        Int?
+  quote          Quote?            @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  pmId           Int
+  pm             User              @relation("ProjectManager", fields: [pmId], references: [id])
+  currency       Currency          @default(USD)
+  budgetAmount   Float             @default(0)
+  estimatedHours   Float                 @default(0)
+  iibbRatePct      Float                 @default(3.5)
+  gananciasRatePct Float                 @default(30)
+  scope            String?
+  outOfScope       String?
+  startDate        DateTime?
+  targetEndDate    DateTime?
+  actualEndDate    DateTime?
+  phases           ProjectPhase[]
+  tasks            ProjectTask[]
+  materials        ProjectMaterial[]
+  invoices         ProjectInvoice[]
+  expenses         ProjectExpense[]
+  subscriptions    ProjectSubscription[]
+  createdAt        DateTime              @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model ProjectPhase {
+  id          Int           @id @default(autoincrement())
+  projectId   Int
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  order       Int           @default(0)
+  isMilestone Boolean       @default(false)
+  startDate   DateTime?
+  endDate     DateTime?
+  tasks       ProjectTask[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model ProjectTask {
+  id              Int           @id @default(autoincrement())
+  projectId       Int
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phaseId         Int?
+  phase           ProjectPhase? @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  title           String
+  description     String?
+  status          TaskStatus    @default(PENDIENTE)
+  priority        TaskPriority  @default(MEDIA)
+  assigneeId      Int?
+  assignee        User?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  dependsOnTaskId Int?
+  dependsOn       ProjectTask?  @relation("TaskDependency", fields: [dependsOnTaskId], references: [id], onDelete: SetNull)
+  dependents      ProjectTask[] @relation("TaskDependency")
+  startDate       DateTime?
+  dueDate         DateTime?
+  progressPct     Int           @default(0)
+  estimatedHours  Float         @default(0)
+  loggedHours     Float         @default(0)
+  order           Int           @default(0)
+  timeLogs        TaskTimeLog[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model TaskTimeLog {
+  id        Int         @id @default(autoincrement())
+  taskId    Int
+  task      ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id])
+  hours     Float
+  date      DateTime    @default(now())
+  notes     String?
+  createdAt DateTime    @default(now())
+}
+
+model ProjectMaterial {
+  id          Int            @id @default(autoincrement())
+  projectId   Int
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  productId   Int?
+  codigo      String?
+  descripcion String
+  cantidad    Int            @default(1)
+  unidad      String?
+  supplierId  Int?
+  supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status      MaterialStatus @default(PENDIENTE)
+  expectedAt  DateTime?
+  notes       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+// ── FASE 3: CONTABILIDAD, IMPUESTOS Y ABONOS ───────────
+
+model ProjectInvoice {
+  id                   Int                 @id @default(autoincrement())
+  projectId            Int
+  project              Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  direction            InvoiceDirection
+  invoiceType          InvoiceType         @default(FACTURA_A)
+  number               String
+  issueDate            DateTime
+  dueDate              DateTime?
+  status               InvoiceStatus       @default(PENDIENTE)
+  paidAt               DateTime?
+  paymentNotes         String?
+  supplierId           Int?
+  supplier             Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  counterpartyName     String?
+  currency             Currency            @default(ARS)
+  exchangeRate         Float               @default(1)
+  netAmount            Float
+  ivaRatePct           Float               @default(21)
+  ivaAmount            Float               @default(0)
+  retencionesIva       Float               @default(0)
+  percepcionesIva      Float               @default(0)
+  retencionesIibb      Float               @default(0)
+  percepcionesIibb     Float               @default(0)
+  retencionesGanancias Float               @default(0)
+  totalAmount          Float
+  notes                String?
+  subscriptionPeriodId Int?
+  subscriptionPeriod   SubscriptionPeriod? @relation(fields: [subscriptionPeriodId], references: [id], onDelete: SetNull)
+  userId               Int
+  user                 User                @relation(fields: [userId], references: [id])
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+}
+
+model ProjectExpense {
+  id           Int             @id @default(autoincrement())
+  projectId    Int
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  category     ExpenseCategory @default(OTRO)
+  description  String
+  date         DateTime        @default(now())
+  currency     Currency        @default(ARS)
+  exchangeRate Float           @default(1)
+  amount       Float
+  notes        String?
+  userId       Int
+  user         User            @relation(fields: [userId], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+model ProjectSubscription {
+  id             Int                    @id @default(autoincrement())
+  projectId      Int
+  project        Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  frequency      SubscriptionFrequency  @default(MENSUAL)
+  currency       Currency               @default(USD)
+  baseAmount     Float
+  ivaRatePct     Float                  @default(21)
+  adjustmentType SubscriptionAdjustment @default(USD_TC)
+  startDate      DateTime
+  totalPeriods   Int                    @default(12)
+  active         Boolean                @default(true)
+  notes          String?
+  periods        SubscriptionPeriod[]
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+}
+
+model SubscriptionPeriod {
+  id             Int                      @id @default(autoincrement())
+  subscriptionId Int
+  subscription   ProjectSubscription      @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  periodNumber   Int
+  periodLabel    String
+  dueDate        DateTime
+  netAmount      Float
+  adjustmentPct  Float                    @default(0)
+  status         SubscriptionPeriodStatus @default(PENDIENTE)
+  invoices       ProjectInvoice[]
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+}
+
+// ── AUDITORÍA INMUTABLE ─────────────────────────────────
+
+model AuditLog {
+  id            Int      @id @default(autoincrement())
+  userId        Int?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName      String
+  userRole      String
+  action        String
+  entityType    String
+  entityId      Int?
+  entityLabel   String?
+  projectId     Int?
+  opportunityId Int?
+  summary       String
+  changes       Json?
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([projectId])
+  @@index([opportunityId])
 }

@@ -1,58 +1,33 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import prisma from '../lib/prisma.js';
+import { getJwtSecret } from '../middleware/auth.js';
+import { logAudit } from '../lib/audit.js';
 
-const prisma = new PrismaClient();
-const JWT_SECRET  = process.env.JWT_SECRET || 'iotec-secret-dev-only';
 const JWT_EXPIRES = '24h';
 
-// ── POST /api/auth/register ────────────────────────────
-export async function register(req, res) {
-  try {
-    const { nombre, email, password } = req.body;
+const loginSchema = z.object({
+  email: z.string().trim().email('Email inválido'),
+  password: z.string().min(1, 'Contraseña requerida'),
+});
 
-    if (!nombre || !email || !password) {
-      return res.status(400).json({ error: 'Nombre, email y contraseña son requeridos.' });
-    }
-
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
-    }
-
-    const existe = await prisma.user.findUnique({ where: { email } });
-    if (existe) {
-      return res.status(409).json({ error: 'Ya existe una cuenta con ese email.' });
-    }
-
-    const hash = await bcrypt.hash(password, 10);
-    const user = await prisma.user.create({
-      data: { nombre, email, password: hash }
-    });
-
-    const token = jwt.sign(
-      { id: user.id, nombre: user.nombre, email: user.email },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES }
-    );
-
-    console.log(`✅ Nuevo agente registrado: ${user.nombre} <${user.email}>`);
-    res.status(201).json({ token, user: { id: user.id, nombre: user.nombre, email: user.email } });
-  } catch (error) {
-    console.error('Error en register:', error.message);
-    res.status(500).json({ error: 'Error interno.' });
-  }
-}
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Contraseña actual requerida'),
+  newPassword: z.string().min(6, 'La nueva contraseña debe tener al menos 6 caracteres'),
+});
 
 // ── POST /api/auth/login ───────────────────────────────
 export async function login(req, res) {
   try {
-    const { email, password } = req.body;
-
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email y contraseña son requeridos.' });
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
     }
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const { email, password } = parsed.data;
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+
     if (!user || !user.activo) {
       return res.status(401).json({ error: 'Credenciales incorrectas.' });
     }
@@ -63,13 +38,30 @@ export async function login(req, res) {
     }
 
     const token = jwt.sign(
-      { id: user.id, nombre: user.nombre, email: user.email },
-      JWT_SECRET,
+      { id: user.id, nombre: user.nombre, email: user.email, role: user.role },
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES }
     );
 
-    console.log(`🔐 Login: ${user.nombre} <${user.email}>`);
-    res.json({ token, user: { id: user.id, nombre: user.nombre, email: user.email } });
+    await logAudit(req, {
+      action: 'LOGIN',
+      entityType: 'USER',
+      entityId: user.id,
+      entityLabel: user.email,
+      summary: `${user.nombre} (${user.role}) inició sesión`,
+      userOverride: user,
+    });
+
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        nombre: user.nombre,
+        email: user.email,
+        role: user.role,
+        defaultMarkupPct: user.defaultMarkupPct,
+      },
+    });
   } catch (error) {
     console.error('Error en login:', error.message);
     res.status(500).json({ error: 'Error interno.' });
@@ -78,6 +70,58 @@ export async function login(req, res) {
 
 // ── GET /api/auth/me ───────────────────────────────────
 export async function me(req, res) {
-  // req.user se inyecta por el middleware
-  res.json({ user: req.user });
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: {
+        id: true,
+        nombre: true,
+        email: true,
+        role: true,
+        defaultMarkupPct: true,
+        activo: true,
+      },
+    });
+
+    if (!user || !user.activo) {
+      return res.status(401).json({ error: 'Usuario inactivo o inexistente.' });
+    }
+
+    res.json({ user });
+  } catch (error) {
+    console.error('Error en me:', error.message);
+    res.status(500).json({ error: 'Error interno.' });
+  }
+}
+
+// ── POST /api/auth/change-password ─────────────────────
+export async function changePassword(req, res) {
+  try {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
+    }
+
+    const { currentPassword, newPassword } = parsed.data;
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !user.activo) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+
+    const ok = await bcrypt.compare(currentPassword, user.password);
+    if (!ok) {
+      return res.status(400).json({ error: 'La contraseña actual es incorrecta.' });
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: hash },
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error en changePassword:', error.message);
+    res.status(500).json({ error: 'Error interno.' });
+  }
 }

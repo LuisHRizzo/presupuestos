@@ -6,11 +6,12 @@ FROM node:20-alpine AS frontend-builder
 WORKDIR /app
 
 COPY package*.json ./
-COPY vite.config.js ./
+COPY tsconfig.json ./
+COPY vite.config.ts ./
 RUN npm install
 
 COPY public ./public
-COPY *.html ./
+COPY index.html ./
 COPY src ./src
 
 RUN npm run build

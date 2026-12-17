@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --iotek-cian: #29A8DC;
+  --iotek-azul: #0C3A5E;
+  --iotek-tinta: #071A2B;
+  --iotek-claro: #F3F6F8;
+  --iotek-acero: #5F717E;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter Tight', system-ui, -apple-system, sans-serif;
+    background-color: var(--iotek-claro);
+    color: var(--iotek-tinta);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Archivo', 'Inter Tight', sans-serif;
+  }
+
+  .font-mono-label {
+    font-family: 'IBM Plex Mono', monospace;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #071A2B !important;
+  }
+  .page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+}
