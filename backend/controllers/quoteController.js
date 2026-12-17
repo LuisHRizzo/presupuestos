@@ -455,6 +455,7 @@ export async function getQuote(req, res) {
         client: true,
         opportunity: { select: { id: true, title: true, stage: true } },
         user: { select: { id: true, nombre: true, email: true, role: true } },
+        managerApprovedBy: { select: { id: true, nombre: true } },
         items: { orderBy: { id: 'asc' } },
       },
     });
@@ -1032,6 +1033,61 @@ export async function getPublicQuote(req, res) {
     if (!quote) return res.status(404).json({ error: 'Propuesta no encontrada.' });
 
     res.json(sanitizePublicQuote(quote, config || {}));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+const managerApproveSchema = z.object({
+  approved: z.boolean(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+// ── POST /api/quotes/:id/manager-approve ───────────────
+export async function toggleManagerApproval(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const existing = await prisma.quote.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Presupuesto no encontrado.' });
+
+    const parsed = managerApproveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
+    }
+
+    const { approved, notes } = parsed.data;
+    const updated = await prisma.quote.update({
+      where: { id },
+      data: {
+        managerApproved: approved,
+        managerApprovedAt: approved ? new Date() : null,
+        managerApprovedById: approved ? req.user.id : null,
+        managerApprovalNotes: notes ?? null,
+      },
+      include: {
+        client: true,
+        opportunity: { select: { id: true, title: true, stage: true } },
+        user: { select: { id: true, nombre: true, email: true, role: true } },
+        managerApprovedBy: { select: { id: true, nombre: true } },
+        items: { orderBy: { id: 'asc' } },
+      },
+    });
+
+    await logAudit(req, {
+      action: approved ? 'APPROVE' : 'UPDATE',
+      entityType: 'QUOTE',
+      entityId: updated.id,
+      entityLabel: updated.numero,
+      opportunityId: updated.opportunityId ?? null,
+      summary: `${req.user.nombre} ${approved ? 'autorizó internamente' : 'revocó la autorización interna de'} el presupuesto ${updated.numero}`,
+      changes: {
+        managerApproved: { before: existing.managerApproved, after: approved },
+      },
+    });
+
+    res.json(sanitizeQuoteForRole(updated, req.user.role));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

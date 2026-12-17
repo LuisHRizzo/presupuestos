@@ -2,6 +2,7 @@ import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { round2 } from '../lib/pricing.js';
 import { logAudit } from '../lib/audit.js';
+import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/security.js';
 
 const INVOICE_DIRECTIONS = ['EMITIDA', 'RECIBIDA'];
 const INVOICE_TYPES = ['FACTURA_A', 'FACTURA_B', 'FACTURA_C', 'NOTA_CREDITO', 'NOTA_DEBITO'];
@@ -245,6 +246,7 @@ export async function getProjectFinance(req, res) {
         include: {
           client: { select: { id: true, nombre: true } },
           invoices: {
+            where: { deletedAt: null },
             orderBy: [{ issueDate: 'desc' }, { id: 'desc' }],
             include: {
               supplier: { select: { id: true, nombre: true } },
@@ -272,7 +274,7 @@ export async function getProjectFinance(req, res) {
       }),
     ]);
 
-    if (!project) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (!project || project.deletedAt) return res.status(404).json({ error: 'Proyecto no encontrado.' });
 
     const defaultUsdRate = config.defaultUsdRate || 1200;
     const summaryArs = computeSummaryInCurrency(project, 'ARS', defaultUsdRate);
@@ -308,22 +310,33 @@ export async function getFinanceOverview(req, res) {
       await Promise.all([
         prisma.systemConfig.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } }),
         prisma.project.findMany({
+          where: { deletedAt: null },
           include: {
             client: { select: { id: true, nombre: true } },
-            invoices: true,
+            invoices: { where: { deletedAt: null } },
             expenses: true,
             subscriptions: { include: { periods: true } },
           },
           orderBy: { updatedAt: 'desc' },
         }),
         prisma.projectInvoice.findMany({
-          where: { direction: 'EMITIDA', status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] } },
+          where: {
+            deletedAt: null,
+            project: { deletedAt: null },
+            direction: 'EMITIDA',
+            status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
+          },
           include: { project: { select: { id: true, code: true, name: true, client: { select: { nombre: true } } } } },
           orderBy: { dueDate: 'asc' },
           take: 25,
         }),
         prisma.projectInvoice.findMany({
-          where: { direction: 'RECIBIDA', status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] } },
+          where: {
+            deletedAt: null,
+            project: { deletedAt: null },
+            direction: 'RECIBIDA',
+            status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
+          },
           include: {
             project: { select: { id: true, code: true, name: true } },
             supplier: { select: { id: true, nombre: true } },
@@ -334,6 +347,7 @@ export async function getFinanceOverview(req, res) {
         prisma.subscriptionPeriod.findMany({
           where: {
             status: 'PENDIENTE',
+            subscription: { project: { deletedAt: null } },
             dueDate: {
               lte: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59),
             },
@@ -404,6 +418,7 @@ export async function createInvoice(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = createInvoiceSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -476,7 +491,8 @@ export async function updateInvoice(req, res) {
     if (Number.isNaN(invoiceId)) return res.status(400).json({ error: 'ID inválido.' });
 
     const existing = await prisma.projectInvoice.findUnique({ where: { id: invoiceId } });
-    if (!existing) return res.status(404).json({ error: 'Factura no encontrada.' });
+    if (!existing || existing.deletedAt) return res.status(404).json({ error: 'Factura no encontrada.' });
+    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
 
     const parsed = updateInvoiceSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -539,10 +555,21 @@ export async function deleteInvoice(req, res) {
     if (Number.isNaN(invoiceId)) return res.status(400).json({ error: 'ID inválido.' });
 
     const existing = await prisma.projectInvoice.findUnique({ where: { id: invoiceId } });
-    if (!existing) return res.status(404).json({ error: 'Factura no encontrada.' });
+    if (!existing || existing.deletedAt) return res.status(404).json({ error: 'Factura no encontrada.' });
+    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+
+    const conf = await requireCriticalConfirmation(req, res);
+    if (!conf) return;
 
     await prisma.$transaction(async (tx) => {
-      await tx.projectInvoice.delete({ where: { id: invoiceId } });
+      await tx.projectInvoice.update({
+        where: { id: invoiceId },
+        data: {
+          deletedAt: new Date(),
+          deletedById: req.user.id,
+          deletionReason: conf.justification,
+        },
+      });
       if (existing.subscriptionPeriodId) {
         await tx.subscriptionPeriod.update({
           where: { id: existing.subscriptionPeriodId },
@@ -557,7 +584,7 @@ export async function deleteInvoice(req, res) {
       entityId: invoiceId,
       entityLabel: existing.number,
       projectId: existing.projectId,
-      summary: `${req.user.nombre} eliminó la factura ${existing.number}`,
+      summary: `${req.user.nombre} envió a papelera la factura ${existing.number} (${conf.justification})`,
     });
     res.json({ success: true });
   } catch (error) {
@@ -570,6 +597,7 @@ export async function createExpense(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = createExpenseSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -662,6 +690,7 @@ export async function createSubscription(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = createSubscriptionSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -723,6 +752,7 @@ export async function deleteSubscription(req, res) {
     const subscriptionId = parseInt(req.params.subscriptionId, 10);
     if (Number.isNaN(subscriptionId)) return res.status(400).json({ error: 'ID inválido.' });
     const existing = await prisma.projectSubscription.findUnique({ where: { id: subscriptionId } });
+    if (existing && !(await assertProjectUnlocked(existing.projectId, res))) return;
     await prisma.projectSubscription.delete({ where: { id: subscriptionId } });
     if (existing) {
       await logAudit(req, {

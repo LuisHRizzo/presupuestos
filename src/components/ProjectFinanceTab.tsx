@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { FinanceEntryWizardModal } from './wizards/FinanceEntryWizardModal';
+import { SecurityConfirmModal } from './SecurityConfirmModal';
 import {
   EXPENSE_CATEGORY_META,
   INVOICE_STATUS_META,
@@ -55,6 +56,9 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
   // Modal Nueva Factura
   const [showInvModal, setShowInvModal] = useState(false);
   const [showEntryWizard, setShowEntryWizard] = useState(false);
+  const [deleteInvTarget, setDeleteInvTarget] = useState<ProjectInvoice | null>(null);
+  const [deletingInv, setDeletingInv] = useState(false);
+  const [deleteInvError, setDeleteInvError] = useState('');
   const [invDir, setInvDir] = useState<InvoiceDirection>('EMITIDA');
   const [invType, setInvType] = useState<InvoiceType>('FACTURA_A');
   const [invNumber, setInvNumber] = useState('');
@@ -205,13 +209,29 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
     }
   };
 
-  const handleDeleteInvoice = async (id: number) => {
-    if (!window.confirm('¿Eliminar este comprobante?')) return;
+  const handleDeleteInvoice = (inv: ProjectInvoice) => {
+    setDeleteInvError('');
+    setDeleteInvTarget(inv);
+  };
+
+  const confirmDeleteInvoice = async ({
+    currentPassword,
+    justification,
+  }: {
+    currentPassword: string;
+    justification: string;
+  }) => {
+    if (!deleteInvTarget) return;
+    setDeletingInv(true);
+    setDeleteInvError('');
     try {
-      await api.delete(`/api/invoices/${id}`);
+      await api.delete(`/api/invoices/${deleteInvTarget.id}`, { currentPassword, justification });
+      setDeleteInvTarget(null);
       await loadFinance();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error eliminando factura');
+      setDeleteInvError(err instanceof Error ? err.message : 'Error eliminando factura');
+    } finally {
+      setDeletingInv(false);
     }
   };
 
@@ -638,7 +658,7 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
                             )}
                             <button
                               type="button"
-                              onClick={() => handleDeleteInvoice(inv.id)}
+                              onClick={() => handleDeleteInvoice(inv)}
                               className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1402,6 +1422,18 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
         onSaved={loadFinance}
         fixedProjectId={projectId}
         defaultUsdRate={data.defaultUsdRate}
+      />
+
+      <SecurityConfirmModal
+        open={Boolean(deleteInvTarget)}
+        title={`Enviar Factura ${deleteInvTarget?.number || ''} a Papelera`}
+        description="La factura dejará de computar en el resultado del proyecto y podrá ser restaurada solo por un Administrador."
+        confirmLabel="Enviar a papelera"
+        variant="danger"
+        loading={deletingInv}
+        error={deleteInvError}
+        onCancel={() => setDeleteInvTarget(null)}
+        onConfirm={confirmDeleteInvoice}
       />
     </div>
   );

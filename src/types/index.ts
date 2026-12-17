@@ -254,6 +254,7 @@ export interface Opportunity {
   purchaseOrderDate: string | null;
   quotes?: OpportunityQuoteSummary[];
   projects?: { id: number; code: string; name: string; status: ProjectStatus }[];
+  preventa?: PreventaAssessment | null;
   activities?: Activity[];
   _count?: { quotes: number; activities: number };
   createdAt: string;
@@ -361,10 +362,17 @@ export interface ProjectSummary {
   pmId: number;
   pm: { id: number; nombre: string; email: string };
   currency: Currency;
+  saleMode?: SaleMode;
   budgetAmount: number;
   estimatedHours: number;
   iibbRatePct: number;
   gananciasRatePct?: number;
+  activationCompleted?: boolean;
+  activationDocsVerified?: boolean;
+  activationCommercialVerified?: boolean;
+  activationHandoffVerified?: boolean;
+  isLocked?: boolean;
+  lockReason?: string | null;
   startDate: string | null;
   targetEndDate: string | null;
   actualEndDate: string | null;
@@ -386,6 +394,8 @@ export interface ProjectDetail extends Omit<ProjectSummary, 'client' | 'opportun
     title: string;
     stage: OpportunityStage;
     purchaseOrderNumber: string | null;
+    hasPurchaseOrder?: boolean;
+    preventa?: PreventaAssessment | null;
   } | null;
   quote?: {
     id: number;
@@ -635,6 +645,44 @@ export interface AuditLogResponse {
   totalPages: number;
 }
 
+export interface PreventaAssessment {
+  id: number;
+  opportunityId: number;
+  status: 'DRAFT' | 'COMPLETED';
+  customerNeed: string | null;
+  siteScope: string | null;
+  existingInfrastructure: string | null;
+  connectivityPower: string | null;
+  risks: string | null;
+  fieldVisitRequired: boolean;
+  visitDate: string | null;
+  evidenceSummary: string | null;
+  completedAt: string | null;
+  completedById: number | null;
+  completedBy?: { id: number; nombre: string } | null;
+}
+
+export interface TrashResponse {
+  projects: {
+    id: number;
+    code: string;
+    name: string;
+    deletedAt: string;
+    deletionReason: string | null;
+    client: { nombre: string };
+  }[];
+  invoices: {
+    id: number;
+    number: string;
+    direction: InvoiceDirection;
+    currency: Currency;
+    totalAmount: number;
+    deletedAt: string;
+    deletionReason: string | null;
+    project: { id: number; code: string; name: string };
+  }[];
+}
+
 export interface QuoteSummary {
   id: number;
   numero: string;
@@ -693,6 +741,11 @@ export interface Quote {
   totalIva: number;
   total: number;
   shareToken: string;
+  managerApproved?: boolean;
+  managerApprovedAt?: string | null;
+  managerApprovedById?: number | null;
+  managerApprovedBy?: { id: number; nombre: string } | null;
+  managerApprovalNotes?: string | null;
   clientId: number | null;
   client: Client | null;
   opportunityId?: number | null;

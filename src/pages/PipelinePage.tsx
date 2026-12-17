@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext';
 import { LifecycleStepper } from '../components/LifecycleStepper';
 import { NewDealWizardModal } from '../components/wizards/NewDealWizardModal';
 import { LaunchProjectWizardModal } from '../components/wizards/LaunchProjectWizardModal';
+import { PreventaSection } from '../components/PreventaSection';
 import type {
   ActivityType,
   Client,
@@ -1533,6 +1534,15 @@ export function PipelinePage() {
                     </button>
                   </div>
                 </form>
+
+                {/* Relevamiento Preventa (Nexus Stage-Gate) */}
+                <PreventaSection
+                  opportunityId={selectedOpp.id}
+                  preventa={selectedOpp.preventa}
+                  onUpdated={async () => {
+                    await openDetail(selectedOpp.id);
+                  }}
+                />
 
                 {/* Puente a Proyecto (Fase 2) */}
                 {selectedOpp.stage === 'GANADA' && (

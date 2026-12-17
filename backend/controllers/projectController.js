@@ -2,6 +2,7 @@ import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts, round2 } from '../lib/pricing.js';
 import { diffFields, logAudit } from '../lib/audit.js';
+import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/security.js';
 
 const PROJECT_STATUSES = [
   'PLANIFICACION',
@@ -46,6 +47,7 @@ const createProjectSchema = z.object({
   quoteId: z.coerce.number().int().positive().nullable().optional(),
   pmId: z.coerce.number().int().positive().optional(),
   currency: z.enum(CURRENCIES).optional(),
+  saleMode: z.enum(['IOTEC', 'VENTA_RAPIDA']).optional(),
   budgetAmount: z.coerce.number().min(0).optional(),
   estimatedHours: z.coerce.number().min(0).optional(),
   iibbRatePct: z.coerce.number().min(0).max(20).optional(),
@@ -63,6 +65,7 @@ const updateProjectSchema = z.object({
   status: z.enum(PROJECT_STATUSES).optional(),
   pmId: z.coerce.number().int().positive().optional(),
   currency: z.enum(CURRENCIES).optional(),
+  saleMode: z.enum(['IOTEC', 'VENTA_RAPIDA']).optional(),
   budgetAmount: z.coerce.number().min(0).optional(),
   estimatedHours: z.coerce.number().min(0).optional(),
   iibbRatePct: z.coerce.number().min(0).max(20).optional(),
@@ -288,6 +291,7 @@ export async function listMyTasks(req, res) {
     const assigneeIdParam = req.query.assigneeId ? parseInt(req.query.assigneeId, 10) : null;
 
     const where = {
+      project: { deletedAt: null },
       ...(showAll
         ? assigneeIdParam && !Number.isNaN(assigneeIdParam)
           ? { assigneeId: assigneeIdParam }
@@ -331,6 +335,7 @@ export async function listProjects(req, res) {
     const isPrivileged = canViewRealCosts(req.user.role);
 
     const where = {
+      deletedAt: null,
       ...(isPrivileged
         ? {}
         : {
@@ -386,7 +391,18 @@ export async function getProject(req, res) {
       include: {
         client: { select: { id: true, nombre: true, telefono: true, email: true, direccion: true } },
         pm: { select: { id: true, nombre: true, email: true, role: true } },
-        opportunity: { select: { id: true, title: true, stage: true, purchaseOrderNumber: true } },
+        opportunity: {
+          select: {
+            id: true,
+            title: true,
+            stage: true,
+            purchaseOrderNumber: true,
+            hasPurchaseOrder: true,
+            preventa: {
+              include: { completedBy: { select: { id: true, nombre: true } } },
+            },
+          },
+        },
         quote: { select: { id: true, numero: true, version: true, status: true, total: true, currency: true } },
         phases: { orderBy: [{ order: 'asc' }, { id: 'asc' }] },
         tasks: {
@@ -407,7 +423,7 @@ export async function getProject(req, res) {
       },
     });
 
-    if (!project) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (!project || project.deletedAt) return res.status(404).json({ error: 'Proyecto no encontrado.' });
     if (!canAccessProject(project, req.user)) {
       return res.status(403).json({ error: 'No tenés permisos para ver este proyecto.' });
     }
@@ -553,6 +569,7 @@ export async function createProject(req, res) {
           quoteId: sourceQuote?.id ?? null,
           pmId: data.pmId || req.user.id,
           currency: resolvedCurrency,
+          saleMode: data.saleMode || sourceQuote?.modalidad || 'IOTEC',
           budgetAmount: resolvedBudget,
           estimatedHours: resolvedEstimatedHours,
           iibbRatePct: data.iibbRatePct ?? 3.5,
@@ -600,7 +617,15 @@ export async function updateProject(req, res) {
     if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
 
     const existing = await prisma.project.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (!existing || existing.deletedAt) {
+      return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    }
+    if (existing.isLocked) {
+      return res.status(423).json({
+        error:
+          'El proyecto está bloqueado administrativamente. Un administrador debe desbloquearlo para editar.',
+      });
+    }
 
     const parsed = updateProjectSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -608,12 +633,24 @@ export async function updateProject(req, res) {
     }
 
     const d = parsed.data;
+    if (
+      d.status === 'EN_OBRA' &&
+      (d.saleMode ?? existing.saleMode) === 'IOTEC' &&
+      !existing.activationCompleted
+    ) {
+      return res.status(400).json({
+        error:
+          'Completá primero el Checklist de Activación "Listo para Obra" antes de pasar a En Obra (o cambiá la modalidad a Venta Rápida).',
+      });
+    }
+
     const updated = await prisma.project.update({
       where: { id },
       data: {
         ...(d.name !== undefined ? { name: d.name } : {}),
         ...(d.description !== undefined ? { description: d.description || null } : {}),
         ...(d.status !== undefined ? { status: d.status } : {}),
+        ...(d.saleMode !== undefined ? { saleMode: d.saleMode } : {}),
         ...(d.pmId !== undefined ? { pmId: d.pmId } : {}),
         ...(d.currency !== undefined ? { currency: d.currency } : {}),
         ...(d.budgetAmount !== undefined ? { budgetAmount: round2(d.budgetAmount) } : {}),
@@ -655,22 +692,33 @@ export async function updateProject(req, res) {
   }
 }
 
-// ── DELETE /api/projects/:id ───────────────────────────
+// ── DELETE /api/projects/:id (Soft-delete con contraseña) ──
 export async function deleteProject(req, res) {
   try {
     const id = parseInt(req.params.id, 10);
     if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
 
-    const existing = await prisma.project.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    const existing = await assertProjectUnlocked(id, res);
+    if (!existing) return;
 
-    await prisma.project.delete({ where: { id } });
+    const conf = await requireCriticalConfirmation(req, res);
+    if (!conf) return;
+
+    await prisma.project.update({
+      where: { id },
+      data: {
+        deletedAt: new Date(),
+        deletedById: req.user.id,
+        deletionReason: conf.justification,
+      },
+    });
     await logAudit(req, {
       action: 'DELETE',
       entityType: 'PROJECT',
       entityId: id,
       entityLabel: existing.code,
-      summary: `${req.user.nombre} eliminó el proyecto ${existing.code} — "${existing.name}"`,
+      projectId: id,
+      summary: `${req.user.nombre} envió a papelera el proyecto ${existing.code} — "${existing.name}" (${conf.justification})`,
     });
     res.json({ success: true });
   } catch (error) {
@@ -683,6 +731,7 @@ export async function createPhase(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = phaseSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -748,6 +797,7 @@ export async function createTask(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = createTaskSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -797,6 +847,7 @@ export async function updateTask(req, res) {
 
     const existing = await prisma.projectTask.findUnique({ where: { id: taskId } });
     if (!existing) return res.status(404).json({ error: 'Tarea no encontrada.' });
+    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
 
     const isPrivileged = canViewRealCosts(req.user.role);
     if (!isPrivileged && existing.assigneeId !== req.user.id) {
@@ -961,6 +1012,7 @@ export async function logTaskTime(req, res) {
 
     const task = await prisma.projectTask.findUnique({ where: { id: taskId } });
     if (!task) return res.status(404).json({ error: 'Tarea no encontrada.' });
+    if (!(await assertProjectUnlocked(task.projectId, res))) return;
 
     if (!canViewRealCosts(req.user.role) && task.assigneeId !== req.user.id) {
       return res.status(403).json({ error: 'No tenés permisos para cargar horas en esta tarea.' });
@@ -1045,6 +1097,7 @@ export async function createMaterial(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const parsed = createMaterialSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1083,6 +1136,7 @@ export async function updateMaterial(req, res) {
       include: { project: { include: { tasks: { select: { assigneeId: true } } } } },
     });
     if (!existing) return res.status(404).json({ error: 'Material no encontrado.' });
+    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
 
     const isPrivileged = canViewRealCosts(req.user.role);
     if (!isPrivileged && !canAccessProject(existing.project, req.user)) {
@@ -1149,12 +1203,13 @@ export async function applyProjectTemplate(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
     if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID inválido.' });
+    if (!(await assertProjectUnlocked(projectId, res))) return;
 
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: { phases: true },
     });
-    if (!project) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (!project || project.deletedAt) return res.status(404).json({ error: 'Proyecto no encontrado.' });
 
     const parsed = applyTemplateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1260,6 +1315,7 @@ export async function getResourceLoad(req, res) {
         role: true,
         assignedTasks: {
           where: {
+            project: { deletedAt: null },
             status: { not: 'COMPLETADA' },
             startDate: { not: null, lte: to },
             dueDate: { not: null, gte: from },
@@ -1285,6 +1341,158 @@ export async function getResourceLoad(req, res) {
       to: to.toISOString().slice(0, 10),
       users,
     });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+const activationSchema = z.object({
+  action: z.enum(['save', 'complete', 'reopen']).default('save'),
+  activationDocsVerified: z.boolean().optional(),
+  activationCommercialVerified: z.boolean().optional(),
+  activationHandoffVerified: z.boolean().optional(),
+});
+
+// ── PUT /api/projects/:id/activation ───────────────────
+export async function updateProjectActivation(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const project = await assertProjectUnlocked(id, res);
+    if (!project) return;
+
+    const full = await prisma.project.findUnique({
+      where: { id },
+      include: {
+        opportunity: { select: { hasPurchaseOrder: true } },
+        quote: { select: { status: true } },
+        tasks: { select: { id: true } },
+      },
+    });
+
+    const parsed = activationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
+    }
+
+    const d = parsed.data;
+    if (d.action === 'reopen') {
+      const conf = await requireCriticalConfirmation(req, res);
+      if (!conf) return;
+
+      const updated = await prisma.project.update({
+        where: { id },
+        data: {
+          activationCompleted: false,
+          activationCompletedAt: null,
+          activationCompletedById: null,
+        },
+      });
+      await logAudit(req, {
+        action: 'UPDATE',
+        entityType: 'PROJECT',
+        entityId: id,
+        entityLabel: full.code,
+        projectId: id,
+        summary: `${req.user.nombre} reabrió el checklist de activación de ${full.code} (${conf.justification})`,
+      });
+      return res.json(updated);
+    }
+
+    const docs = d.activationDocsVerified ?? full.activationDocsVerified;
+    const commercial = d.activationCommercialVerified ?? full.activationCommercialVerified;
+    const handoff = d.activationHandoffVerified ?? full.activationHandoffVerified;
+
+    if (d.action === 'complete') {
+      const missing = [];
+      if (!docs) missing.push('Documentación y Orden de Compra verificadas');
+      if (!commercial) missing.push('Condición comercial confirmada');
+      if (!handoff) missing.push('Traspaso a equipo de obra confirmado');
+      if (!full.pmId) missing.push('PM asignado');
+      if (missing.length > 0) {
+        return res.status(400).json({
+          error: `Faltan requisitos para completar la activación: ${missing.join(', ')}.`,
+        });
+      }
+    }
+
+    const isCompleting = d.action === 'complete';
+    const updated = await prisma.project.update({
+      where: { id },
+      data: {
+        activationDocsVerified: docs,
+        activationCommercialVerified: commercial,
+        activationHandoffVerified: handoff,
+        ...(isCompleting
+          ? {
+              activationCompleted: true,
+              activationCompletedAt: new Date(),
+              activationCompletedById: req.user.id,
+            }
+          : {}),
+      },
+    });
+
+    if (isCompleting) {
+      await logAudit(req, {
+        action: 'APPROVE',
+        entityType: 'PROJECT',
+        entityId: id,
+        entityLabel: full.code,
+        projectId: id,
+        summary: `${req.user.nombre} completó la activación "Listo para Obra" de ${full.code}`,
+      });
+    }
+
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+// ── PUT /api/projects/:id/lock (Solo ADMIN) ────────────
+export async function toggleProjectLock(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const existing = await prisma.project.findUnique({ where: { id } });
+    if (!existing || existing.deletedAt) {
+      return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    }
+
+    const conf = await requireCriticalConfirmation(req, res);
+    if (!conf) return;
+
+    const locked = Boolean(req.body?.locked);
+    const updated = await prisma.project.update({
+      where: { id },
+      data: locked
+        ? {
+            isLocked: true,
+            lockedAt: new Date(),
+            lockedById: req.user.id,
+            lockReason: conf.justification,
+          }
+        : {
+            isLocked: false,
+            lockedAt: null,
+            lockedById: null,
+            lockReason: null,
+          },
+    });
+
+    await logAudit(req, {
+      action: locked ? 'APPROVE' : 'UPDATE',
+      entityType: 'PROJECT',
+      entityId: id,
+      entityLabel: existing.code,
+      projectId: id,
+      summary: `${req.user.nombre} ${locked ? 'bloqueó administrativamente' : 'desbloqueó'} el proyecto ${existing.code} (${conf.justification})`,
+    });
+
+    res.json(updated);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

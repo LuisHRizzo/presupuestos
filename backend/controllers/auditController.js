@@ -1,4 +1,6 @@
 import prisma from '../lib/prisma.js';
+import { logAudit } from '../lib/audit.js';
+import { requireCriticalConfirmation } from '../lib/security.js';
 
 function buildAuditWhere(query) {
   const q = String(query.q || '').trim();
@@ -121,6 +123,112 @@ export async function exportAuditCsv(req, res) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="auditoria-iotek.csv"');
     res.send(csv);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+// ── GET /api/governance/trash (Solo ADMIN) ─────────────
+export async function listTrash(req, res) {
+  try {
+    const [projects, invoices] = await Promise.all([
+      prisma.project.findMany({
+        where: { deletedAt: { not: null } },
+        orderBy: { deletedAt: 'desc' },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          deletedAt: true,
+          deletionReason: true,
+          client: { select: { nombre: true } },
+        },
+      }),
+      prisma.projectInvoice.findMany({
+        where: { deletedAt: { not: null } },
+        orderBy: { deletedAt: 'desc' },
+        select: {
+          id: true,
+          number: true,
+          direction: true,
+          currency: true,
+          totalAmount: true,
+          deletedAt: true,
+          deletionReason: true,
+          project: { select: { id: true, code: true, name: true } },
+        },
+      }),
+    ]);
+
+    res.json({ projects, invoices });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+// ── POST /api/governance/projects/:id/restore ──────────
+export async function restoreProject(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const existing = await prisma.project.findUnique({ where: { id } });
+    if (!existing || !existing.deletedAt) {
+      return res.status(404).json({ error: 'Proyecto no encontrado en papelera.' });
+    }
+
+    const conf = await requireCriticalConfirmation(req, res);
+    if (!conf) return;
+
+    const restored = await prisma.project.update({
+      where: { id },
+      data: { deletedAt: null, deletedById: null, deletionReason: null },
+    });
+
+    await logAudit(req, {
+      action: 'RESTORE',
+      entityType: 'PROJECT',
+      entityId: id,
+      entityLabel: restored.code,
+      projectId: id,
+      summary: `${req.user.nombre} restauró el proyecto ${restored.code} desde papelera (${conf.justification})`,
+    });
+
+    res.json(restored);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+// ── POST /api/governance/invoices/:id/restore ──────────
+export async function restoreInvoice(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const existing = await prisma.projectInvoice.findUnique({ where: { id } });
+    if (!existing || !existing.deletedAt) {
+      return res.status(404).json({ error: 'Factura no encontrada en papelera.' });
+    }
+
+    const conf = await requireCriticalConfirmation(req, res);
+    if (!conf) return;
+
+    const restored = await prisma.projectInvoice.update({
+      where: { id },
+      data: { deletedAt: null, deletedById: null, deletionReason: null },
+    });
+
+    await logAudit(req, {
+      action: 'RESTORE',
+      entityType: 'INVOICE',
+      entityId: id,
+      entityLabel: restored.number,
+      projectId: restored.projectId,
+      summary: `${req.user.nombre} restauró la factura ${restored.number} desde papelera (${conf.justification})`,
+    });
+
+    res.json(restored);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

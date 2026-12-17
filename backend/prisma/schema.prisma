@@ -139,6 +139,11 @@ enum SubscriptionPeriodStatus {
   COBRADO
 }
 
+enum AssessmentStatus {
+  DRAFT
+  COMPLETED
+}
+
 // Configuración global del sistema (singleton id=1)
 model SystemConfig {
   id                 Int      @id @default(1)
@@ -191,9 +196,11 @@ model User {
   managedProjects  Project[]        @relation("ProjectManager")
   assignedTasks    ProjectTask[]    @relation("TaskAssignee")
   taskTimeLogs     TaskTimeLog[]
-  projectInvoices  ProjectInvoice[]
-  projectExpenses  ProjectExpense[]
-  auditLogs        AuditLog[]
+  projectInvoices    ProjectInvoice[]
+  projectExpenses    ProjectExpense[]
+  auditLogs          AuditLog[]
+  completedPreventas PreventaAssessment[] @relation("PreventaCompletedBy")
+  approvedQuotes     Quote[]              @relation("QuoteManagerApprover")
 }
 
 // Clientes (CRM)
@@ -258,8 +265,30 @@ model Opportunity {
   quotes              Quote[]
   activities          Activity[]
   projects            Project[]
+  preventa            PreventaAssessment?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
+}
+
+// Ficha de Relevamiento Preventa (Stage-Gate congelable)
+model PreventaAssessment {
+  id                     Int              @id @default(autoincrement())
+  opportunityId          Int              @unique
+  opportunity            Opportunity      @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  status                 AssessmentStatus @default(DRAFT)
+  customerNeed           String?
+  siteScope              String?
+  existingInfrastructure String?
+  connectivityPower      String?
+  risks                  String?
+  fieldVisitRequired     Boolean          @default(false)
+  visitDate              DateTime?
+  evidenceSummary        String?
+  completedAt            DateTime?
+  completedById          Int?
+  completedBy            User?            @relation("PreventaCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
 }
 
 // Bitácora de actividades y seguimientos
@@ -379,10 +408,15 @@ model Quote {
   notes              String?
   validUntil         DateTime?
 
-  subtotal           Float       @default(0)
-  totalIva           Float       @default(0)
-  total              Float       @default(0)
-  shareToken         String      @unique @default(cuid())
+  subtotal             Float       @default(0)
+  totalIva             Float       @default(0)
+  total                Float       @default(0)
+  shareToken           String      @unique @default(cuid())
+  managerApproved      Boolean     @default(false)
+  managerApprovedAt    DateTime?
+  managerApprovedById  Int?
+  managerApprovedBy    User?       @relation("QuoteManagerApprover", fields: [managerApprovedById], references: [id], onDelete: SetNull)
+  managerApprovalNotes String?
 
   clientId           Int?
   client             Client?      @relation(fields: [clientId], references: [id])
@@ -438,16 +472,30 @@ model Project {
   quote          Quote?            @relation(fields: [quoteId], references: [id], onDelete: SetNull)
   pmId           Int
   pm             User              @relation("ProjectManager", fields: [pmId], references: [id])
-  currency       Currency          @default(USD)
-  budgetAmount   Float             @default(0)
-  estimatedHours   Float                 @default(0)
-  iibbRatePct      Float                 @default(3.5)
-  gananciasRatePct Float                 @default(30)
-  scope            String?
-  outOfScope       String?
-  startDate        DateTime?
-  targetEndDate    DateTime?
-  actualEndDate    DateTime?
+  currency                   Currency              @default(USD)
+  saleMode                   SaleMode              @default(IOTEC)
+  budgetAmount               Float                 @default(0)
+  estimatedHours             Float                 @default(0)
+  iibbRatePct                Float                 @default(3.5)
+  gananciasRatePct           Float                 @default(30)
+  scope                      String?
+  outOfScope                 String?
+  startDate                  DateTime?
+  targetEndDate              DateTime?
+  actualEndDate              DateTime?
+  activationCompleted        Boolean               @default(false)
+  activationCompletedAt      DateTime?
+  activationCompletedById    Int?
+  activationDocsVerified     Boolean               @default(false)
+  activationCommercialVerified Boolean             @default(false)
+  activationHandoffVerified  Boolean               @default(false)
+  isLocked                   Boolean               @default(false)
+  lockedAt                   DateTime?
+  lockedById                 Int?
+  lockReason                 String?
+  deletedAt                  DateTime?
+  deletedById                Int?
+  deletionReason             String?
   phases           ProjectPhase[]
   tasks            ProjectTask[]
   materials        ProjectMaterial[]
@@ -561,6 +609,9 @@ model ProjectInvoice {
   subscriptionPeriod   SubscriptionPeriod? @relation(fields: [subscriptionPeriodId], references: [id], onDelete: SetNull)
   userId               Int
   user                 User                @relation(fields: [userId], references: [id])
+  deletedAt            DateTime?
+  deletedById          Int?
+  deletionReason       String?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 }

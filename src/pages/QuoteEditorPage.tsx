@@ -12,6 +12,7 @@ import {
   Plus,
   Save,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   UserPlus,
@@ -82,6 +83,9 @@ export function QuoteEditorPage() {
     return raw && !Number.isNaN(raw) ? raw : null;
   });
   const [opportunityTitle, setOpportunityTitle] = useState<string>('');
+  const [managerApproved, setManagerApproved] = useState(false);
+  const [managerApprovedByName, setManagerApprovedByName] = useState('');
+  const [approvingManager, setApprovingManager] = useState(false);
   const [clientId, setClientId] = useState<number | ''>(() => {
     if (isEdit) return '';
     const raw = Number(searchParams.get('clientId'));
@@ -155,6 +159,8 @@ export function QuoteEditorPage() {
         setShareToken(q.shareToken);
         setOpportunityId(q.opportunityId ?? null);
         setOpportunityTitle(q.opportunity?.title ?? '');
+        setManagerApproved(Boolean(q.managerApproved));
+        setManagerApprovedByName(q.managerApprovedBy?.nombre ?? '');
         setClientId(q.clientId ?? '');
         setModalidad(q.modalidad);
         setCurrency(q.currency);
@@ -673,6 +679,12 @@ export function QuoteEditorPage() {
                 Vinculado a oportunidad{opportunityTitle ? `: ${opportunityTitle}` : ` #${opportunityId}`}
               </Link>
             )}
+            {isEdit && managerApproved && (
+              <span className="mt-1 ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Autorizado{managerApprovedByName ? ` por ${managerApprovedByName}` : ''}
+              </span>
+            )}
           </div>
         </div>
 
@@ -699,6 +711,39 @@ export function QuoteEditorPage() {
                 Vista Cliente / PDF
               </a>
             </>
+          )}
+          {isEdit && isPrivileged && (
+            <button
+              type="button"
+              disabled={approvingManager}
+              onClick={async () => {
+                setApprovingManager(true);
+                try {
+                  const res = await api.post<Quote>(`/api/quotes/${id}/manager-approve`, {
+                    approved: !managerApproved,
+                  });
+                  setManagerApproved(Boolean(res.managerApproved));
+                  setManagerApprovedByName(res.managerApprovedBy?.nombre ?? '');
+                  showToast(
+                    res.managerApproved
+                      ? 'Presupuesto autorizado internamente'
+                      : 'Autorización interna revocada',
+                  );
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Error al autorizar');
+                } finally {
+                  setApprovingManager(false);
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                managerApproved
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'border-slate-300 bg-white text-[#112240] hover:bg-slate-50'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {managerApproved ? 'Revocar autorización' : 'Autorizar Presupuesto'}
+            </button>
           )}
           <button
             onClick={handleSave}

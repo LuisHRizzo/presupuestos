@@ -41,6 +41,7 @@ import {
   createOpportunityActivity,
   updateActivity,
   deleteActivity,
+  upsertPreventa,
 } from './controllers/opportunityController.js';
 import {
   listMyTasks,
@@ -62,6 +63,8 @@ import {
   deleteMaterial,
   applyProjectTemplate,
   getResourceLoad,
+  updateProjectActivation,
+  toggleProjectLock,
 } from './controllers/projectController.js';
 import {
   getProjectFinance,
@@ -76,10 +79,17 @@ import {
   deleteSubscription,
   invoiceSubscriptionPeriod,
 } from './controllers/financeController.js';
-import { listAuditLogs, exportAuditCsv } from './controllers/auditController.js';
+import {
+  listAuditLogs,
+  exportAuditCsv,
+  listTrash,
+  restoreProject,
+  restoreInvoice,
+} from './controllers/auditController.js';
 import {
   listQuotes, getQuote, createQuote, updateQuote, updateQuoteStatus,
   cloneQuote, deleteQuote, generateQuoteProposalTemplate, generateOfferLetterHandler, getPublicQuote,
+  toggleManagerApproval,
 } from './controllers/quoteController.js';
 import { getJwtSecret, requireAuth, requireRole } from './middleware/auth.js';
 
@@ -173,6 +183,7 @@ app.get('/api/opportunities/:id',             requireAuth, getOpportunity);
 app.post('/api/opportunities',                requireAuth, createOpportunity);
 app.patch('/api/opportunities/:id',           requireAuth, updateOpportunity);
 app.patch('/api/opportunities/:id/stage',     requireAuth, updateOpportunityStage);
+app.put('/api/opportunities/:id/preventa',    requireAuth, upsertPreventa);
 app.delete('/api/opportunities/:id',          requireAuth, deleteOpportunity);
 app.post('/api/opportunities/:id/activities', requireAuth, createOpportunityActivity);
 app.patch('/api/activities/:id',              requireAuth, updateActivity);
@@ -187,6 +198,8 @@ app.post('/api/projects',                    requireAuth, requireRole('ADMIN', '
 app.patch('/api/projects/:id',               requireAuth, requireRole('ADMIN', 'PM'), updateProject);
 app.delete('/api/projects/:id',              requireAuth, requireRole('ADMIN', 'PM'), deleteProject);
 app.post('/api/projects/:id/apply-template', requireAuth, requireRole('ADMIN', 'PM'), applyProjectTemplate);
+app.put('/api/projects/:id/activation',      requireAuth, requireRole('ADMIN', 'PM'), updateProjectActivation);
+app.put('/api/projects/:id/lock',            requireAuth, requireRole('ADMIN'), toggleProjectLock);
 
 app.post('/api/projects/:id/phases',         requireAuth, requireRole('ADMIN', 'PM'), createPhase);
 app.patch('/api/phases/:phaseId',            requireAuth, requireRole('ADMIN', 'PM'), updatePhase);
@@ -215,9 +228,12 @@ app.post('/api/projects/:id/subscriptions',        requireAuth, requireRole('ADM
 app.delete('/api/subscriptions/:subscriptionId',   requireAuth, requireRole('ADMIN', 'PM'), deleteSubscription);
 app.post('/api/subscription-periods/:periodId/invoice', requireAuth, requireRole('ADMIN', 'PM'), invoiceSubscriptionPeriod);
 
-// ─── AUDITORÍA INMUTABLE (SOLO LECTURA ADMIN/PM) ────────
+// ─── AUDITORÍA INMUTABLE Y GOBIERNO ────────────────────
 app.get('/api/audit/export', requireAuth, requireRole('ADMIN', 'PM'), exportAuditCsv);
 app.get('/api/audit',        requireAuth, requireRole('ADMIN', 'PM'), listAuditLogs);
+app.get('/api/governance/trash',                 requireAuth, requireRole('ADMIN'), listTrash);
+app.post('/api/governance/projects/:id/restore', requireAuth, requireRole('ADMIN'), restoreProject);
+app.post('/api/governance/invoices/:id/restore', requireAuth, requireRole('ADMIN'), restoreInvoice);
 
 // ─── PRESUPUESTOS ──────────────────────────────────────
 app.get('/api/quotes',                         requireAuth, listQuotes);
@@ -225,6 +241,7 @@ app.get('/api/quotes/:id',                     requireAuth, getQuote);
 app.post('/api/quotes',                        requireAuth, createQuote);
 app.put('/api/quotes/:id',                     requireAuth, updateQuote);
 app.patch('/api/quotes/:id/status',            requireAuth, updateQuoteStatus);
+app.post('/api/quotes/:id/manager-approve',    requireAuth, requireRole('ADMIN', 'PM'), toggleManagerApproval);
 app.post('/api/quotes/:id/clone',              requireAuth, cloneQuote);
 app.post('/api/quotes/generate-offer-letter',  requireAuth, generateOfferLetterHandler);
 app.post('/api/quotes/:id/proposal-template',    requireAuth, generateQuoteProposalTemplate);

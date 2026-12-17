@@ -9,12 +9,14 @@ import {
   Flag,
   Landmark,
   Layers,
+  Lock,
   Package,
   Plus,
   Settings,
   ShieldCheck,
   Trash2,
   TrendingUp,
+  Unlock,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
@@ -30,6 +32,7 @@ import { ProjectFinanceTab } from '../components/ProjectFinanceTab';
 import { ProjectGanttTab } from '../components/ProjectGanttTab';
 import { ProjectAuditTab } from '../components/ProjectAuditTab';
 import { LifecycleStepper } from '../components/LifecycleStepper';
+import { SecurityConfirmModal } from '../components/SecurityConfirmModal';
 import type {
   MaterialStatus,
   ProjectDetail,
@@ -51,7 +54,8 @@ interface TeamMember {
 export function ProjectDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isPrivileged } = useAuth();
+  const { user, isPrivileged } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [team, setTeam] = useState<TeamMember[]>([]);
@@ -96,6 +100,17 @@ export function ProjectDetailPage() {
   const [cfgOutOfScope, setCfgOutOfScope] = useState('');
   const [savingCfg, setSavingCfg] = useState(false);
 
+  // Gobierno Nexus: Activación, Bloqueo y Soft-Delete
+  const [docsVerified, setDocsVerified] = useState(false);
+  const [commVerified, setCommVerified] = useState(false);
+  const [handoffVerified, setHandoffVerified] = useState(false);
+  const [savingActivation, setSavingActivation] = useState(false);
+  const [secAction, setSecAction] = useState<
+    null | 'delete_project' | 'lock_project' | 'unlock_project' | 'reopen_activation'
+  >(null);
+  const [secLoading, setSecLoading] = useState(false);
+  const [secError, setSecError] = useState('');
+
   const loadProject = useCallback(async () => {
     if (!id) return;
     setLoading(true);
@@ -112,6 +127,9 @@ export function ProjectDetailPage() {
       setCfgTargetEnd(data.targetEndDate ? data.targetEndDate.slice(0, 10) : '');
       setCfgScope(data.scope || '');
       setCfgOutOfScope(data.outOfScope || '');
+      setDocsVerified(Boolean(data.activationDocsVerified));
+      setCommVerified(Boolean(data.activationCommercialVerified));
+      setHandoffVerified(Boolean(data.activationHandoffVerified));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error cargando proyecto');
     } finally {
@@ -313,14 +331,66 @@ export function ProjectDetailPage() {
     }
   };
 
-  const handleDeleteProject = async () => {
+  const handleDeleteProject = () => {
+    setSecError('');
+    setSecAction('delete_project');
+  };
+
+  const handleActivationSubmit = async (action: 'save' | 'complete') => {
     if (!project) return;
-    if (!window.confirm(`¿Eliminar el proyecto "${project.code} - ${project.name}"?`)) return;
+    setSavingActivation(true);
+    setError('');
     try {
-      await api.delete(`/api/projects/${project.id}`);
-      navigate('/projects');
+      await api.put(`/api/projects/${project.id}/activation`, {
+        action,
+        activationDocsVerified: docsVerified,
+        activationCommercialVerified: commVerified,
+        activationHandoffVerified: handoffVerified,
+      });
+      await loadProject();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error eliminando proyecto');
+      setError(err instanceof Error ? err.message : 'Error guardando activación');
+    } finally {
+      setSavingActivation(false);
+    }
+  };
+
+  const handleSecurityConfirm = async ({
+    currentPassword,
+    justification,
+  }: {
+    currentPassword: string;
+    justification: string;
+  }) => {
+    if (!project || !secAction) return;
+    setSecLoading(true);
+    setSecError('');
+    try {
+      if (secAction === 'delete_project') {
+        await api.delete(`/api/projects/${project.id}`, { currentPassword, justification });
+        setSecAction(null);
+        navigate('/projects');
+        return;
+      }
+      if (secAction === 'lock_project' || secAction === 'unlock_project') {
+        await api.put(`/api/projects/${project.id}/lock`, {
+          locked: secAction === 'lock_project',
+          currentPassword,
+          justification,
+        });
+      } else if (secAction === 'reopen_activation') {
+        await api.put(`/api/projects/${project.id}/activation`, {
+          action: 'reopen',
+          currentPassword,
+          justification,
+        });
+      }
+      setSecAction(null);
+      await loadProject();
+    } catch (err) {
+      setSecError(err instanceof Error ? err.message : 'No se pudo completar la operación');
+    } finally {
+      setSecLoading(false);
     }
   };
 
@@ -530,9 +600,10 @@ export function ProjectDetailPage() {
         {isPrivileged && (
           <div className="flex items-center gap-2">
             <select
+              disabled={Boolean(project.isLocked)}
               value={project.status}
               onChange={(e) => handleStatusChange(e.target.value as ProjectStatus)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#112240]"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#112240] disabled:bg-slate-100"
             >
               {Object.entries(PROJECT_STATUS_META).map(([key, meta]) => (
                 <option key={key} value={key}>
@@ -540,14 +611,34 @@ export function ProjectDetailPage() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={handleDeleteProject}
-              title="Eliminar proyecto"
-              className="rounded-lg border border-rose-200 bg-white p-2 text-rose-600 hover:bg-rose-50"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSecError('');
+                  setSecAction(project.isLocked ? 'unlock_project' : 'lock_project');
+                }}
+                title={project.isLocked ? 'Desbloquear proyecto' : 'Bloqueo administrativo'}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                  project.isLocked
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {project.isLocked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                {project.isLocked ? 'Desbloquear' : 'Bloquear'}
+              </button>
+            )}
+            {!project.isLocked && (
+              <button
+                type="button"
+                onClick={handleDeleteProject}
+                title="Enviar proyecto a papelera"
+                className="rounded-lg border border-rose-200 bg-white p-2 text-rose-600 hover:bg-rose-50"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -555,6 +646,133 @@ export function ProjectDetailPage() {
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {project.isLocked && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-amber-700" />
+            <span>
+              <strong>Proyecto bloqueado administrativamente (solo lectura).</strong>{' '}
+              {project.lockReason ? `Motivo: ${project.lockReason}` : ''}
+            </span>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setSecError('');
+                setSecAction('unlock_project');
+              }}
+              className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+            >
+              Desbloquear
+            </button>
+          )}
+        </div>
+      )}
+
+      {isPrivileged && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2
+                className={`h-4 w-4 ${
+                  project.activationCompleted ? 'text-emerald-600' : 'text-amber-500'
+                }`}
+              />
+              <span className="text-sm font-bold text-[#112240]">
+                Checklist de Activación ("Listo para Obra")
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  project.activationCompleted
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-amber-50 text-amber-700'
+                }`}
+              >
+                {project.activationCompleted
+                  ? 'Aprobado para Obra'
+                  : project.saleMode === 'VENTA_RAPIDA'
+                    ? 'Opcional (Venta Rápida)'
+                    : 'Requerido antes de En Obra'}
+              </span>
+            </div>
+
+            {project.activationCompleted ? (
+              !project.isLocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSecError('');
+                    setSecAction('reopen_activation');
+                  }}
+                  className="text-xs font-semibold text-amber-700 hover:underline"
+                >
+                  Reabrir activación
+                </button>
+              )
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingActivation || Boolean(project.isLocked)}
+                  onClick={() => handleActivationSubmit('save')}
+                  className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Guardar
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    savingActivation ||
+                    Boolean(project.isLocked) ||
+                    !docsVerified ||
+                    !commVerified ||
+                    !handoffVerified
+                  }
+                  onClick={() => handleActivationSubmit('complete')}
+                  className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  Completar Activación
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                disabled={Boolean(project.activationCompleted) || Boolean(project.isLocked)}
+                checked={docsVerified}
+                onChange={(e) => setDocsVerified(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              Documentación y OC verificadas
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                disabled={Boolean(project.activationCompleted) || Boolean(project.isLocked)}
+                checked={commVerified}
+                onChange={(e) => setCommVerified(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              Condición comercial confirmada
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                disabled={Boolean(project.activationCompleted) || Boolean(project.isLocked)}
+                checked={handoffVerified}
+                onChange={(e) => setHandoffVerified(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              Traspaso a equipo de obra confirmado
+            </label>
+          </div>
         </div>
       )}
 
@@ -1179,6 +1397,40 @@ export function ProjectDetailPage() {
           )}
         </form>
       )}
+
+      <SecurityConfirmModal
+        open={Boolean(secAction)}
+        title={
+          secAction === 'delete_project'
+            ? `Enviar ${project.code} a Papelera`
+            : secAction === 'lock_project'
+              ? `Bloquear ${project.code}`
+              : secAction === 'unlock_project'
+                ? `Desbloquear ${project.code}`
+                : `Reabrir Activación de ${project.code}`
+        }
+        description={
+          secAction === 'delete_project'
+            ? 'El proyecto se enviará a papelera (restaurable por un Administrador) y dejará de figurar en los tableros.'
+            : secAction === 'lock_project'
+              ? 'Al bloquear el proyecto se congela toda edición de tareas, materiales, facturas y gastos.'
+              : 'Esta acción requiere justificación y contraseña actual y quedará registrada en Auditoría.'
+        }
+        confirmLabel={
+          secAction === 'delete_project'
+            ? 'Enviar a papelera'
+            : secAction === 'lock_project'
+              ? 'Bloquear proyecto'
+              : secAction === 'unlock_project'
+                ? 'Desbloquear'
+                : 'Reabrir'
+        }
+        variant={secAction === 'delete_project' ? 'danger' : 'primary'}
+        loading={secLoading}
+        error={secError}
+        onCancel={() => setSecAction(null)}
+        onConfirm={handleSecurityConfirm}
+      />
     </div>
   );
 }
