@@ -3,6 +3,7 @@ import { ArrowLeft, Receipt, TrendingUp, Wallet, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { uploadFinanceAttachment } from '../../lib/attachments';
 import { EXPENSE_CATEGORY_META, round2 } from '../../lib/format';
+import { DEFAULT_VAT_ROWS, summarizeVatRows } from '../../lib/invoiceVat';
 import type { Currency, ExpenseCategory, ProjectSummary, Supplier } from '../../types';
 import { FinanceInvoiceFields, type InvoiceFormState } from './FinanceInvoiceFields';
 
@@ -20,8 +21,7 @@ const INITIAL_INVOICE_FORM: InvoiceFormState = {
   invoiceType: 'FACTURA_A',
   number: '',
   supplierId: '',
-  netAmount: '',
-  ivaRatePct: '21',
+  vatRows: DEFAULT_VAT_ROWS,
   alreadyPaid: false,
   retIva: '0',
   perIva: '0',
@@ -83,10 +83,12 @@ export function FinanceEntryWizardModal({
 
   if (!open) return null;
 
-  const netVal = Number(invoiceForm.netAmount) || 0;
-  const ivaVal = round2(netVal * ((Number(invoiceForm.ivaRatePct) || 0) / 100));
+  const vatSummary = summarizeVatRows(invoiceForm.vatRows);
   const totalPreview = round2(
-    netVal + ivaVal + (Number(invoiceForm.perIva) || 0) + (Number(invoiceForm.perIibb) || 0),
+    vatSummary.netAmount +
+      vatSummary.ivaAmount +
+      (Number(invoiceForm.perIva) || 0) +
+      (Number(invoiceForm.perIibb) || 0),
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -129,8 +131,10 @@ export function FinanceEntryWizardModal({
               mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
             currency,
             exchangeRate: Number(exchangeRate) || defaultUsdRate,
-            netAmount: netVal,
-            ivaRatePct: Number(invoiceForm.ivaRatePct) || 0,
+            netAmount: vatSummary.netAmount,
+            ivaRatePct: vatSummary.effectiveRatePct,
+            ivaAmount: vatSummary.ivaAmount,
+            ivaBreakdown: vatSummary.breakdown,
             retencionesIva: Number(invoiceForm.retIva) || 0,
             percepcionesIva: Number(invoiceForm.perIva) || 0,
             retencionesIibb: Number(invoiceForm.retIibb) || 0,

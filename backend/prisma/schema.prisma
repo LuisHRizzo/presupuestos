@@ -630,6 +630,7 @@ model ProjectInvoice {
   netAmount            Float
   ivaRatePct           Float               @default(21)
   ivaAmount            Float               @default(0)
+  ivaBreakdown         Json?
   retencionesIva       Float               @default(0)
   percepcionesIva      Float               @default(0)
   retencionesIibb      Float               @default(0)

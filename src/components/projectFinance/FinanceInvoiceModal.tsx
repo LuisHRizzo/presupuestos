@@ -3,6 +3,8 @@ import { X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { uploadFinanceAttachment } from '../../lib/attachments';
 import { INVOICE_TYPE_META } from '../../lib/format';
+import { DEFAULT_VAT_ROWS, summarizeVatRows, type VatRowDraft } from '../../lib/invoiceVat';
+import { InvoiceVatBreakdownInput } from './InvoiceVatBreakdownInput';
 import type {
   Currency,
   InvoiceDirection,
@@ -39,8 +41,7 @@ export function FinanceInvoiceModal({
   const [invCounterparty, setInvCounterparty] = useState('');
   const [invCurrency, setInvCurrency] = useState<Currency>('ARS');
   const [invExchangeRate, setInvExchangeRate] = useState(String(defaultUsdRate || 1200));
-  const [invNet, setInvNet] = useState('');
-  const [invIvaPct, setInvIvaPct] = useState('21');
+  const [vatRows, setVatRows] = useState<VatRowDraft[]>(DEFAULT_VAT_ROWS);
   const [invRetIva, setInvRetIva] = useState('0');
   const [invPerIva, setInvPerIva] = useState('0');
   const [invRetIibb, setInvRetIibb] = useState('0');
@@ -60,6 +61,7 @@ export function FinanceInvoiceModal({
     setSavingInv(true);
     onError('');
     try {
+      const vatSummary = summarizeVatRows(vatRows);
       const created = await api.post<ProjectInvoice>(`/api/projects/${projectId}/invoices`, {
         direction: invDir,
         invoiceType: invType,
@@ -70,8 +72,10 @@ export function FinanceInvoiceModal({
         counterpartyName: invCounterparty.trim() || null,
         currency: invCurrency,
         exchangeRate: Number(invExchangeRate) || 1200,
-        netAmount: Number(invNet) || 0,
-        ivaRatePct: Number(invIvaPct) || 0,
+        netAmount: vatSummary.netAmount,
+        ivaRatePct: vatSummary.effectiveRatePct,
+        ivaAmount: vatSummary.ivaAmount,
+        ivaBreakdown: vatSummary.breakdown,
         retencionesIva: Number(invRetIva) || 0,
         percepcionesIva: Number(invPerIva) || 0,
         retencionesIibb: Number(invRetIibb) || 0,
@@ -84,7 +88,7 @@ export function FinanceInvoiceModal({
       }
       onClose();
       setInvNumber('');
-      setInvNet('');
+      setVatRows(DEFAULT_VAT_ROWS);
       setInvCounterparty('');
       setAttachmentFile(null);
       await onSaved();
@@ -223,35 +227,7 @@ export function FinanceInvoiceModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Neto Gravado *
-              </label>
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                value={invNet}
-                onChange={(e) => setInvNet(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">IVA (%)</label>
-              <select
-                value={invIvaPct}
-                onChange={(e) => setInvIvaPct(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              >
-                <option value="21">21%</option>
-                <option value="10.5">10.5%</option>
-                <option value="27">27%</option>
-                <option value="0">0% / Exento</option>
-              </select>
-            </div>
-          </div>
+          <InvoiceVatBreakdownInput rows={vatRows} currency={invCurrency} onChange={setVatRows} />
 
           <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-5">
             <div>

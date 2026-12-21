@@ -11,6 +11,8 @@ import {
   pushExpenseAttachmentToDolibarr,
   pushInvoiceAttachmentToDolibarr,
 } from '../services/dolibarr/documents.js';
+import { getDolibarrCredentials } from '../services/dolibarr/client.js';
+import { pushInvoiceToDolibarr } from '../services/dolibarrService.js';
 
 async function canReadProjectAttachment(req, projectId) {
   if (req.user?.role === 'ADMIN' || req.user?.role === 'PM') return true;
@@ -53,19 +55,25 @@ export async function uploadInvoiceAttachment(req, res) {
     });
 
     let dolibarrDocWarning = null;
-    if (updated.dolibarrId) {
-      try {
+    try {
+      if (updated.dolibarrId) {
         await pushInvoiceAttachmentToDolibarr(updated);
-        updated = await prisma.projectInvoice.findUnique({
-          where: { id: existing.id },
-          include: {
-            supplier: { select: { id: true, nombre: true } },
-            user: { select: { id: true, nombre: true } },
-          },
-        });
-      } catch (err) {
-        dolibarrDocWarning = err.message;
+      } else {
+        const creds = await getDolibarrCredentials();
+        if (creds?.apiKey) {
+          const syncRes = await pushInvoiceToDolibarr(updated.id);
+          if (syncRes?.docError) dolibarrDocWarning = syncRes.docError;
+        }
       }
+      updated = await prisma.projectInvoice.findUnique({
+        where: { id: existing.id },
+        include: {
+          supplier: { select: { id: true, nombre: true } },
+          user: { select: { id: true, nombre: true } },
+        },
+      });
+    } catch (err) {
+      dolibarrDocWarning = err.message;
     }
 
     await logAudit(req, {

@@ -48,7 +48,13 @@ export function FinanceInvoicesSection({
     setSyncingInvId(invId);
     onError('');
     try {
-      await api.post(`/api/dolibarr/invoices/${invId}/push`, {});
+      const res = await api.post<{ docError?: string | null }>(
+        `/api/dolibarr/invoices/${invId}/push`,
+        {},
+      );
+      if (res?.docError) {
+        onError(`Factura sincronizada, pero falló la subida del adjunto: ${res.docError}`);
+      }
       await onReload();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Error enviando factura a Dolibarr');

@@ -36,6 +36,11 @@ export const optionalDateSchema = z
   })
   .refine((val) => val !== 'INVALID_DATE', { message: 'Formato de fecha inválido.' });
 
+export const ivaBreakdownItemSchema = z.object({
+  ratePct: z.coerce.number().min(0).max(50),
+  netAmount: z.coerce.number().min(0),
+});
+
 export const createInvoiceSchema = z.object({
   direction: z.enum(INVOICE_DIRECTIONS),
   invoiceType: z.enum(INVOICE_TYPES).default('FACTURA_A'),
@@ -52,6 +57,7 @@ export const createInvoiceSchema = z.object({
   netAmount: z.coerce.number().min(0),
   ivaRatePct: z.coerce.number().min(0).max(50).default(21),
   ivaAmount: z.coerce.number().min(0).optional(),
+  ivaBreakdown: z.array(ivaBreakdownItemSchema).optional().nullable(),
   retencionesIva: z.coerce.number().min(0).default(0),
   percepcionesIva: z.coerce.number().min(0).default(0),
   retencionesIibb: z.coerce.number().min(0).default(0),

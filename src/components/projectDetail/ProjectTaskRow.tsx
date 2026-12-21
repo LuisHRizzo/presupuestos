@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { TASK_PRIORITY_META, TASK_STATUS_META, formatDate } from '../../lib/format';
 import type { ProjectTask, TaskStatus } from '../../types';
+import type { ProjectTeamMember } from './types';
 
 interface ProjectTaskRowProps {
   task: ProjectTask;
+  team: ProjectTeamMember[];
   isPrivileged: boolean;
   onUpdateTask: (taskId: number, patch: Record<string, unknown>) => Promise<void>;
   onDeleteTask: (taskId: number) => Promise<void>;
@@ -14,6 +16,7 @@ interface ProjectTaskRowProps {
 
 export function ProjectTaskRow({
   task: t,
+  team,
   isPrivileged,
   onUpdateTask,
   onDeleteTask,
@@ -53,7 +56,29 @@ export function ProjectTaskRow({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-            <span>Resp: {t.assignee?.nombre || 'Sin asignar'}</span>
+            {isPrivileged ? (
+              <label className="inline-flex items-center gap-1">
+                <span>Resp:</span>
+                <select
+                  value={t.assigneeId ?? ''}
+                  onChange={(e) =>
+                    onUpdateTask(t.id, {
+                      assigneeId: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs font-medium text-slate-700"
+                >
+                  <option value="">Sin asignar</option>
+                  {team.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span>Resp: {t.assignee?.nombre || 'Sin asignar'}</span>
+            )}
             {t.dueDate && <span>Vence: {formatDate(t.dueDate)}</span>}
             <span>
               Horas: {t.loggedHours}h / {t.estimatedHours}h

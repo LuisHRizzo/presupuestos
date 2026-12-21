@@ -17,12 +17,45 @@ export async function createInvoice(req, res) {
     }
 
     const d = parsed.data;
+    const rawBreakdown = Array.isArray(d.ivaBreakdown)
+      ? d.ivaBreakdown.filter((row) => Number(row.netAmount) > 0)
+      : [];
+    const normalizedBreakdown = rawBreakdown.map((row) => {
+      const net = round2(row.netAmount);
+      const ratePct = round2(row.ratePct);
+      return { ratePct, netAmount: net, ivaAmount: round2(net * (ratePct / 100)) };
+    });
+
+    const netAmount =
+      normalizedBreakdown.length > 0
+        ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.netAmount, 0))
+        : round2(d.netAmount);
     const ivaAmount =
-      d.ivaAmount !== undefined ? round2(d.ivaAmount) : round2(d.netAmount * (d.ivaRatePct / 100));
+      normalizedBreakdown.length > 0
+        ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.ivaAmount, 0))
+        : d.ivaAmount !== undefined
+          ? round2(d.ivaAmount)
+          : round2(netAmount * (d.ivaRatePct / 100));
+    const ivaRatePct =
+      normalizedBreakdown.length === 1
+        ? normalizedBreakdown[0].ratePct
+        : normalizedBreakdown.length > 1
+          ? netAmount > 0
+            ? round2((ivaAmount / netAmount) * 100)
+            : 0
+          : round2(d.ivaRatePct);
     const totalAmount =
       d.totalAmount !== undefined
         ? round2(d.totalAmount)
-        : round2(d.netAmount + ivaAmount + d.percepcionesIva + d.percepcionesIibb);
+        : round2(netAmount + ivaAmount + d.percepcionesIva + d.percepcionesIibb);
+
+    const breakdownNote =
+      normalizedBreakdown.length > 1
+        ? `IVA mixto: ${normalizedBreakdown
+            .map((r) => `${r.ratePct}% s/${r.netAmount} = ${r.ivaAmount}`)
+            .join(' | ')}`
+        : '';
+    const mergedNotes = [d.notes || '', breakdownNote].filter(Boolean).join(' · ') || null;
 
     const created = await prisma.projectInvoice.create({
       data: {
@@ -39,16 +72,17 @@ export async function createInvoice(req, res) {
         counterpartyName: d.counterpartyName || null,
         currency: d.currency,
         exchangeRate: d.exchangeRate,
-        netAmount: round2(d.netAmount),
-        ivaRatePct: round2(d.ivaRatePct),
+        netAmount,
+        ivaRatePct,
         ivaAmount,
+        ivaBreakdown: normalizedBreakdown.length > 0 ? normalizedBreakdown : undefined,
         retencionesIva: round2(d.retencionesIva),
         percepcionesIva: round2(d.percepcionesIva),
         retencionesIibb: round2(d.retencionesIibb),
         percepcionesIibb: round2(d.percepcionesIibb),
         retencionesGanancias: round2(d.retencionesGanancias),
         totalAmount,
-        notes: d.notes || null,
+        notes: mergedNotes,
         userId: req.user.id,
       },
       include: {

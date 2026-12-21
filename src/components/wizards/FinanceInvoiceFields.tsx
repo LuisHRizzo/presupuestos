@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { INVOICE_TYPE_META, formatMoney } from '../../lib/format';
+import type { VatRowDraft } from '../../lib/invoiceVat';
 import type { Currency, InvoiceType, Supplier } from '../../types';
+import { InvoiceVatBreakdownInput } from '../projectFinance/InvoiceVatBreakdownInput';
 
 export interface InvoiceFormState {
   invoiceType: InvoiceType;
   number: string;
   supplierId: number | '';
-  netAmount: string;
-  ivaRatePct: string;
+  vatRows: VatRowDraft[];
   alreadyPaid: boolean;
   retIva: string;
   perIva: string;
@@ -131,33 +132,11 @@ export function FinanceInvoiceFields({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Neto Gravado *</label>
-          <input
-            required
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.netAmount}
-            onChange={(e) => onChangeForm({ netAmount: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">IVA</label>
-          <select
-            value={form.ivaRatePct}
-            onChange={(e) => onChangeForm({ ivaRatePct: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-          >
-            <option value="21">21%</option>
-            <option value="10.5">10.5%</option>
-            <option value="27">27%</option>
-            <option value="0">0% / Exento</option>
-          </select>
-        </div>
-      </div>
+      <InvoiceVatBreakdownInput
+        rows={form.vatRows}
+        currency={currency}
+        onChange={(vatRows) => onChangeForm({ vatRows })}
+      />
 
       <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5">
         <span className="text-xs font-medium text-slate-500">Total calculado</span>

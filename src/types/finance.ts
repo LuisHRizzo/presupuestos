@@ -10,6 +10,12 @@ import type {
   SubscriptionPeriodStatus,
 } from './common';
 
+export interface InvoiceVatLine {
+  ratePct: number;
+  netAmount: number;
+  ivaAmount?: number;
+}
+
 export interface ProjectInvoice {
   id: number;
   projectId: number;
@@ -35,6 +41,7 @@ export interface ProjectInvoice {
   netAmount: number;
   ivaRatePct: number;
   ivaAmount: number;
+  ivaBreakdown?: InvoiceVatLine[] | null;
   retencionesIva: number;
   percepcionesIva: number;
   retencionesIibb: number;

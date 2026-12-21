@@ -273,6 +273,7 @@ export function ProjectTasksTab({
                 <ProjectTaskRow
                   key={t.id}
                   task={t}
+                  team={team}
                   isPrivileged={isPrivileged}
                   onUpdateTask={handleUpdateTask}
                   onDeleteTask={handleDeleteTask}
@@ -293,6 +294,7 @@ export function ProjectTasksTab({
               <ProjectTaskRow
                 key={t.id}
                 task={t}
+                team={team}
                 isPrivileged={isPrivileged}
                 onUpdateTask={handleUpdateTask}
                 onDeleteTask={handleDeleteTask}

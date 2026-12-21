@@ -232,7 +232,7 @@ export function CommissionFormModal({
               type="number"
               min="0"
               max="100"
-              step="0.5"
+              step="any"
               value={modal.commissionPct}
               onChange={(e) =>
                 onChange({

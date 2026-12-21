@@ -15,6 +15,7 @@ export async function uploadDocumentToDolibarr({ modulepart, ref, filename, buff
       filecontent: buffer.toString('base64'),
       fileencoding: 'base64',
       overwriteifexists: 1,
+      createdirifnotexists: 1,
     },
   });
 }
