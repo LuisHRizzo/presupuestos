@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, RefreshCw, Save, Upload } from 'lucide-react';
 import { api } from '../../lib/api';
+import { DolibarrUsersSyncSection } from './DolibarrUsersSyncSection';
 import type { SystemConfig } from '../../types';
 
 interface SettingsDolibarrTabProps {
@@ -381,6 +382,8 @@ export function SettingsDolibarrTab({
           </button>
         </div>
       </div>
+
+      <DolibarrUsersSyncSection busy={dolibarrBusy} runAction={runAction} />
     </div>
   );
 }

@@ -5,12 +5,14 @@ import {
   pullClientsFromDolibarr,
   pullProjectsFromDolibarr,
   pullSuppliersFromDolibarr,
+  pullUsersFromDolibarr,
   pushAllCatalogToDolibarr,
   pushAllClientsToDolibarr,
   pushAllInvoicesToDolibarr,
   pushAllProjectsToDolibarr,
   pushAllQuotesToDolibarr,
   pushAllSuppliersToDolibarr,
+  pushAllUsersToDolibarr,
   pushClientToDolibarr,
   pushInvoiceToDolibarr,
   pushProjectToDolibarr,
@@ -284,6 +286,40 @@ export async function pushInvoiceHandler(req, res) {
       entityType: 'INVOICE',
       entityId: id,
       summary: `${req.user.nombre} envió factura #${id} (${result.direction}) a Dolibarr (#${result.dolibarrId})`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/users/sync-pull ─────────────────
+export async function syncPullUsersHandler(req, res) {
+  try {
+    const result = await pullUsersFromDolibarr();
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'USER',
+      summary: `${req.user.nombre} importó usuarios desde Dolibarr (+${result.created} nuevos, ${result.updated} vinculados)`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/users/sync-push ─────────────────
+export async function syncPushUsersHandler(req, res) {
+  try {
+    const result = await pushAllUsersToDolibarr();
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'USER',
+      summary: `${req.user.nombre} envió ${result.pushed}/${result.total} usuarios a Dolibarr`,
     });
 
     res.json(result);

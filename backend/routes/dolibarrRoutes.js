@@ -14,6 +14,8 @@ import {
   syncPushSuppliersHandler,
   syncPushInvoicesHandler,
   pushInvoiceHandler,
+  syncPullUsersHandler,
+  syncPushUsersHandler,
 } from '../controllers/dolibarrController.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 
@@ -97,5 +99,17 @@ export function registerDolibarrRoutes(app) {
     requireAuth,
     requireRole('ADMIN', 'PM'),
     pushInvoiceHandler,
+  );
+  app.post(
+    '/api/dolibarr/users/sync-pull',
+    requireAuth,
+    requireRole('ADMIN'),
+    syncPullUsersHandler,
+  );
+  app.post(
+    '/api/dolibarr/users/sync-push',
+    requireAuth,
+    requireRole('ADMIN'),
+    syncPushUsersHandler,
   );
 }
