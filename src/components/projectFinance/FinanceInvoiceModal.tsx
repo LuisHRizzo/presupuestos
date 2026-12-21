@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../../lib/api';
+import { uploadFinanceAttachment } from '../../lib/attachments';
 import { INVOICE_TYPE_META } from '../../lib/format';
-import type { Currency, InvoiceDirection, InvoiceType, Supplier } from '../../types';
+import type {
+  Currency,
+  InvoiceDirection,
+  InvoiceType,
+  ProjectInvoice,
+  Supplier,
+} from '../../types';
 
 interface FinanceInvoiceModalProps {
   open: boolean;
@@ -39,6 +46,7 @@ export function FinanceInvoiceModal({
   const [invRetIibb, setInvRetIibb] = useState('0');
   const [invPerIibb, setInvPerIibb] = useState('0');
   const [invRetGan, setInvRetGan] = useState('0');
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [savingInv, setSavingInv] = useState(false);
 
   useEffect(() => {
@@ -52,7 +60,7 @@ export function FinanceInvoiceModal({
     setSavingInv(true);
     onError('');
     try {
-      await api.post(`/api/projects/${projectId}/invoices`, {
+      const created = await api.post<ProjectInvoice>(`/api/projects/${projectId}/invoices`, {
         direction: invDir,
         invoiceType: invType,
         number: invNumber.trim(),
@@ -71,10 +79,14 @@ export function FinanceInvoiceModal({
         retencionesGanancias: Number(invRetGan) || 0,
         notes: null,
       });
+      if (attachmentFile) {
+        await uploadFinanceAttachment('invoices', created.id, attachmentFile);
+      }
       onClose();
       setInvNumber('');
       setInvNet('');
       setInvCounterparty('');
+      setAttachmentFile(null);
       await onSaved();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Error registrando factura');
@@ -307,6 +319,18 @@ export function FinanceInvoiceModal({
                 className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              Comprobante PDF / Imagen (opcional)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,image/jpeg,image/png,image/webp"
+              onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs file:mr-2 file:rounded file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

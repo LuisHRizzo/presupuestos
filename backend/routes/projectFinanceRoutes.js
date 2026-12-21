@@ -41,6 +41,15 @@ import {
   deleteCommission,
   syncAllCommissions,
 } from '../controllers/commissionController.js';
+import {
+  uploadInvoiceAttachment,
+  downloadInvoiceAttachment,
+  deleteInvoiceAttachment,
+  uploadExpenseAttachment,
+  downloadExpenseAttachment,
+  deleteExpenseAttachment,
+} from '../controllers/financeAttachmentController.js';
+import { attachmentUpload } from '../lib/attachmentStorage.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 
 export function registerProjectFinanceRoutes(app) {
@@ -89,6 +98,34 @@ export function registerProjectFinanceRoutes(app) {
   app.post('/api/projects/:id/expenses', requireAuth, requireRole('ADMIN', 'PM'), createExpense);
   app.patch('/api/expenses/:expenseId', requireAuth, requireRole('ADMIN', 'PM'), updateExpense);
   app.delete('/api/expenses/:expenseId', requireAuth, requireRole('ADMIN', 'PM'), deleteExpense);
+  app.post(
+    '/api/invoices/:invoiceId/attachment',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    attachmentUpload.single('file'),
+    uploadInvoiceAttachment,
+  );
+  app.get('/api/invoices/:invoiceId/attachment', requireAuth, downloadInvoiceAttachment);
+  app.delete(
+    '/api/invoices/:invoiceId/attachment',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    deleteInvoiceAttachment,
+  );
+  app.post(
+    '/api/expenses/:expenseId/attachment',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    attachmentUpload.single('file'),
+    uploadExpenseAttachment,
+  );
+  app.get('/api/expenses/:expenseId/attachment', requireAuth, downloadExpenseAttachment);
+  app.delete(
+    '/api/expenses/:expenseId/attachment',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    deleteExpenseAttachment,
+  );
   app.post(
     '/api/projects/:id/subscriptions',
     requireAuth,

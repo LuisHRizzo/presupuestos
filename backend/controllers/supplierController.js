@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts } from '../lib/pricing.js';
+import { pushSupplierToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
 const createSupplierSchema = z.object({
   nombre: z.string().trim().min(1, 'El nombre del proveedor es requerido').max(100),
@@ -53,7 +54,11 @@ export async function createSupplier(req, res) {
             notas: parsed.data.notas ?? existing.notas,
           },
         });
-        return res.status(201).json(reactivated);
+        res.status(201).json(reactivated);
+        runAutoSyncToDolibarr(`supplier:${reactivated.id}`, () =>
+          pushSupplierToDolibarr(reactivated.id),
+        );
+        return;
       }
       return res.status(409).json({ error: `El proveedor "${existing.nombre}" ya existe.` });
     }
@@ -68,6 +73,7 @@ export async function createSupplier(req, res) {
       },
     });
     res.status(201).json(supplier);
+    runAutoSyncToDolibarr(`supplier:${supplier.id}`, () => pushSupplierToDolibarr(supplier.id));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

@@ -23,6 +23,10 @@ export interface ProjectInvoice {
   paymentNotes: string | null;
   dolibarrId?: number | null;
   dolibarrSyncedAt?: string | null;
+  attachmentName?: string | null;
+  attachmentMime?: string | null;
+  attachmentSize?: number | null;
+  dolibarrDocSyncedAt?: string | null;
   supplierId: number | null;
   supplier?: { id: number; nombre: string } | null;
   counterpartyName: string | null;
@@ -56,6 +60,10 @@ export interface ProjectExpense {
   notes: string | null;
   supplierId?: number | null;
   supplier?: { id: number; nombre: string } | null;
+  attachmentName?: string | null;
+  attachmentMime?: string | null;
+  attachmentSize?: number | null;
+  dolibarrDocSyncedAt?: string | null;
   userId: number;
   user?: { id: number; nombre: string };
   createdAt: string;

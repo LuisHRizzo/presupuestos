@@ -3,7 +3,7 @@ import { AlertTriangle, Edit3, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatMoney } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { SupplierSelect } from '../components/SupplierSelect';
+import { CatalogProductModal } from '../components/CatalogProductModal';
 import type { PaginatedResponse, Product } from '../types';
 
 interface ProductsResponse extends PaginatedResponse<Product> {
@@ -302,112 +302,13 @@ export function CatalogPage() {
 
       {/* Modal Producto */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleSaveProduct}
-            className="w-full max-w-lg space-y-3 rounded-xl bg-white p-6 shadow-xl"
-          >
-            <h3 className="text-lg font-bold text-[#112240]">
-              {editing.id ? `Editar ${editing.codigo}` : 'Nuevo Producto'}
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Código *</label>
-                <input
-                  type="text"
-                  required
-                  value={editing.codigo || ''}
-                  onChange={(e) => setEditing({ ...editing, codigo: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Marca</label>
-                <input
-                  type="text"
-                  value={editing.marca || ''}
-                  onChange={(e) => setEditing({ ...editing, marca: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Descripción *
-              </label>
-              <input
-                type="text"
-                required
-                value={editing.descripcion || ''}
-                onChange={(e) => setEditing({ ...editing, descripcion: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">Proveedor</label>
-              <SupplierSelect
-                value={editing.proveedor || ''}
-                onChange={(val) => setEditing({ ...editing, proveedor: val })}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Costo Base USD
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editing.costoBaseUsd ?? 0}
-                  onChange={(e) =>
-                    setEditing({ ...editing, costoBaseUsd: parseFloat(e.target.value) || 0 })
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">IVA %</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={editing.iva ?? 21}
-                  onChange={(e) => setEditing({ ...editing, iva: parseFloat(e.target.value) || 0 })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Stock</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={editing.stockTotal ?? 0}
-                  onChange={(e) =>
-                    setEditing({ ...editing, stockTotal: parseInt(e.target.value, 10) || 0 })
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white"
-              >
-                {saving ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <CatalogProductModal
+          editing={editing}
+          saving={saving}
+          onChange={setEditing}
+          onClose={() => setEditing(null)}
+          onSubmit={handleSaveProduct}
+        />
       )}
     </div>
   );

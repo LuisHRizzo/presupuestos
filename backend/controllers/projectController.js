@@ -3,6 +3,7 @@ import { canViewRealCosts, round2 } from '../lib/pricing.js';
 import { diffFields, logAudit } from '../lib/audit.js';
 import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/security.js';
 import { syncDefaultProjectCommissions } from './commissionController.js';
+import { pushProjectToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 import {
   DEFAULT_PHASES,
   PROJECT_STATUSES,
@@ -240,6 +241,7 @@ export async function createProject(req, res) {
       ...created,
       metrics: computeProjectMetrics(created),
     });
+    runAutoSyncToDolibarr(`project:${created.id}`, () => pushProjectToDolibarr(created.id));
     await logAudit(req, {
       action: 'CREATE',
       entityType: 'PROJECT',

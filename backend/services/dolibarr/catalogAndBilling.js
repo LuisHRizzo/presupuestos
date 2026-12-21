@@ -1,6 +1,7 @@
 import prisma from '../../lib/prisma.js';
 import { dolibarrRequest, sanitizeForLatin1, toUnixSeconds } from './client.js';
 import { pushClientToDolibarr, pushSupplierToDolibarr } from './thirdparties.js';
+import { pushInvoiceAttachmentToDolibarr } from './documents.js';
 
 async function findDolibarrProductByRef(ref) {
   if (!ref) return null;
@@ -343,7 +344,24 @@ export async function pushInvoiceToDolibarr(invoiceId) {
     data: { dolibarrId, dolibarrSyncedAt: new Date() },
   });
 
-  return { invoiceId: invoice.id, direction: invoice.direction, dolibarrId };
+  let docSynced = false;
+  let docError = null;
+  if (invoice.attachmentPath) {
+    try {
+      const docRes = await pushInvoiceAttachmentToDolibarr({ ...invoice, dolibarrId });
+      docSynced = Boolean(docRes?.synced);
+    } catch (err) {
+      docError = err.message;
+    }
+  }
+
+  return {
+    invoiceId: invoice.id,
+    direction: invoice.direction,
+    dolibarrId,
+    docSynced,
+    ...(docError ? { docError } : {}),
+  };
 }
 
 export async function pushAllInvoicesToDolibarr() {

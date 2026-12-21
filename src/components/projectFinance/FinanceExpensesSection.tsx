@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { FileText, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { openFinanceAttachment, uploadFinanceAttachment } from '../../lib/attachments';
 import { EXPENSE_CATEGORY_META, formatDate, formatMoney } from '../../lib/format';
 import type { Currency, ExpenseCategory, ProjectExpense, Supplier } from '../../types';
 
@@ -28,6 +29,8 @@ export function FinanceExpensesSection({
   const [expRate, setExpRate] = useState(String(defaultUsdRate || 1200));
   const [expAmount, setExpAmount] = useState('');
   const [expSupplierId, setExpSupplierId] = useState<number | ''>('');
+  const [expFile, setExpFile] = useState<File | null>(null);
+  const [uploadingExpId, setUploadingExpId] = useState<number | null>(null);
   const [savingExp, setSavingExp] = useState(false);
 
   useEffect(() => {
@@ -39,7 +42,7 @@ export function FinanceExpensesSection({
     if (!expDesc.trim() || !expAmount) return;
     setSavingExp(true);
     try {
-      await api.post(`/api/projects/${projectId}/expenses`, {
+      const created = await api.post<ProjectExpense>(`/api/projects/${projectId}/expenses`, {
         category: expCategory,
         description: expDesc.trim(),
         date: expDate || undefined,
@@ -48,14 +51,32 @@ export function FinanceExpensesSection({
         amount: Number(expAmount),
         supplierId: expSupplierId || null,
       });
+      if (expFile) {
+        await uploadFinanceAttachment('expenses', created.id, expFile);
+      }
       setExpDesc('');
       setExpAmount('');
       setExpSupplierId('');
+      setExpFile(null);
       await onReload();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Error registrando gasto');
     } finally {
       setSavingExp(false);
+    }
+  };
+
+  const handleUploadExpenseAttachment = async (expenseId: number, file: File | null) => {
+    if (!file) return;
+    setUploadingExpId(expenseId);
+    onError('');
+    try {
+      await uploadFinanceAttachment('expenses', expenseId, file);
+      await onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error subiendo comprobante');
+    } finally {
+      setUploadingExpId(null);
     }
   };
 
@@ -131,6 +152,19 @@ export function FinanceExpensesSection({
           placeholder="Monto"
           className="w-28 rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
         />
+        <label
+          title={expFile ? expFile.name : 'Adjuntar comprobante PDF/imagen'}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+        >
+          <Paperclip className="h-3.5 w-3.5 text-[#29A8DC]" />
+          {expFile ? expFile.name.slice(0, 14) : 'PDF'}
+          <input
+            type="file"
+            accept=".pdf,image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(e) => setExpFile(e.target.files?.[0] || null)}
+          />
+        </label>
         <button
           type="submit"
           disabled={savingExp}
@@ -178,13 +212,43 @@ export function FinanceExpensesSection({
                     {formatMoney(exp.amount, exp.currency)}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteExpense(exp.id)}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      {exp.attachmentName && (
+                        <button
+                          type="button"
+                          onClick={() => openFinanceAttachment('expenses', exp.id)}
+                          title={`Ver ${exp.attachmentName}`}
+                          className="rounded p-1 text-[#29A8DC] hover:bg-sky-50"
+                        >
+                          <FileText className="h-4 w-4" />
+                        </button>
+                      )}
+                      <label
+                        title={exp.attachmentName ? 'Reemplazar comprobante' : 'Subir comprobante'}
+                        className={`cursor-pointer rounded p-1 text-slate-500 hover:bg-slate-100 ${
+                          uploadingExpId === exp.id ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <Paperclip className="h-4 w-4" />
+                        <input
+                          type="file"
+                          accept=".pdf,image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          disabled={uploadingExpId === exp.id}
+                          onChange={(e) => {
+                            handleUploadExpenseAttachment(exp.id, e.target.files?.[0] || null);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpense(exp.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts } from '../lib/pricing.js';
 import { logAudit } from '../lib/audit.js';
+import { pushQuoteToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 import {
   CURRENCIES,
   QUOTE_STATUSES,
@@ -219,6 +220,7 @@ export async function createQuote(req, res) {
     });
 
     res.status(201).json(sanitizeQuoteForRole(created, req.user.role));
+    runAutoSyncToDolibarr(`quote:${created.id}`, () => pushQuoteToDolibarr(created.id));
     await logAudit(req, {
       action: 'CREATE',
       entityType: 'QUOTE',

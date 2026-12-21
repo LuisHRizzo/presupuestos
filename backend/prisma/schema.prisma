@@ -200,7 +200,9 @@ model User {
   commissionPct           Float         @default(0)
   commissionOnAllProjects Boolean       @default(false)
   activo                  Boolean       @default(true)
-  createdAt        DateTime      @default(now())
+  dolibarrId              Int?
+  dolibarrSyncedAt        DateTime?
+  createdAt               DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
   clients          Client[]
@@ -644,6 +646,11 @@ model ProjectInvoice {
   deletionReason       String?
   dolibarrId           Int?                @unique
   dolibarrSyncedAt     DateTime?
+  attachmentName       String?
+  attachmentMime       String?
+  attachmentPath       String?
+  attachmentSize       Int?
+  dolibarrDocSyncedAt  DateTime?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 }
@@ -663,6 +670,11 @@ model ProjectExpense {
   supplier     Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   userId       Int
   user         User            @relation(fields: [userId], references: [id])
+  attachmentName      String?
+  attachmentMime      String?
+  attachmentPath      String?
+  attachmentSize      Int?
+  dolibarrDocSyncedAt DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 }

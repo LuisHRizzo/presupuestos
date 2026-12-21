@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { diffFields, logAudit } from '../lib/audit.js';
+import { pushUserToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
 const ROLES = ['ADMIN', 'PM', 'INSTALADOR'];
 
@@ -101,6 +102,7 @@ export async function createUser(req, res) {
     });
 
     res.status(201).json(user);
+    runAutoSyncToDolibarr(`user:${user.id}`, () => pushUserToDolibarr(user.id, password));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -143,6 +145,7 @@ export async function updateUser(req, res) {
       }
     }
 
+    const plainPassword = data.password;
     if (data.password) {
       data.password = await bcrypt.hash(data.password, 10);
     }
@@ -170,6 +173,9 @@ export async function updateUser(req, res) {
     });
 
     res.json(updated);
+    runAutoSyncToDolibarr(`user:${updated.id}`, () =>
+      pushUserToDolibarr(updated.id, plainPassword),
+    );
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

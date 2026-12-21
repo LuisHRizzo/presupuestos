@@ -3,6 +3,7 @@ import { round2 } from '../lib/pricing.js';
 import { logAudit } from '../lib/audit.js';
 import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/security.js';
 import { createInvoiceSchema, updateInvoiceSchema } from '../lib/financeHelpers.js';
+import { pushInvoiceToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
 export async function createInvoice(req, res) {
   try {
@@ -57,6 +58,7 @@ export async function createInvoice(req, res) {
     });
 
     res.status(201).json(created);
+    runAutoSyncToDolibarr(`invoice:${created.id}`, () => pushInvoiceToDolibarr(created.id));
     await logAudit(req, {
       action: 'CREATE',
       entityType: 'INVOICE',

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts, sanitizeProductForRole } from '../lib/pricing.js';
+import { pushProductToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
 const ALLOWED_SORT = [
   'codigo',
@@ -228,6 +229,7 @@ export async function createProduct(req, res) {
     });
 
     res.status(201).json(sanitizeProductForRole(product, req.user.role, refPct, staleDays));
+    runAutoSyncToDolibarr(`product:${product.id}`, () => pushProductToDolibarr(product.id));
   } catch (error) {
     if (error.code === 'P2002') {
       return res

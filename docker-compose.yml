@@ -56,6 +56,8 @@ services:
       retries: 5
       start_period: 90s
     restart: unless-stopped
+    volumes:
+      - uploads-data:/app/uploads
     ports:
       - '3001:3001'
 
@@ -74,4 +76,6 @@ services:
 # ── Volumen para PostgreSQL ─────────────────────────────
 volumes:
   pg-data:
+    driver: local
+  uploads-data:
     driver: local

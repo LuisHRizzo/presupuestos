@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { CheckCircle2, RefreshCw, Trash2 } from 'lucide-react';
+import { CheckCircle2, FileText, Paperclip, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { openFinanceAttachment, uploadFinanceAttachment } from '../../lib/attachments';
 import { INVOICE_STATUS_META, INVOICE_TYPE_META, formatDate, formatMoney } from '../../lib/format';
 import type { ProjectInvoice } from '../../types';
 
@@ -22,6 +23,26 @@ export function FinanceInvoicesSection({
   onError,
 }: FinanceInvoicesSectionProps) {
   const [syncingInvId, setSyncingInvId] = useState<number | null>(null);
+  const [uploadingInvId, setUploadingInvId] = useState<number | null>(null);
+
+  const handleUploadAttachment = async (invId: number, file: File | null) => {
+    if (!file) return;
+    setUploadingInvId(invId);
+    onError('');
+    try {
+      const updated = (await uploadFinanceAttachment('invoices', invId, file)) as {
+        dolibarrDocWarning?: string;
+      };
+      if (updated?.dolibarrDocWarning) {
+        onError(`Adjunto guardado, pero Dolibarr devolvió: ${updated.dolibarrDocWarning}`);
+      }
+      await onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error subiendo comprobante');
+    } finally {
+      setUploadingInvId(null);
+    }
+  };
 
   const handleSyncDolibarr = async (invId: number) => {
     setSyncingInvId(invId);
@@ -79,6 +100,7 @@ export function FinanceInvoicesSection({
                       {inv.dolibarrId && (
                         <span className="mt-0.5 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                           Dolibarr #{inv.dolibarrId}
+                          {inv.dolibarrDocSyncedAt ? ' · PDF OK' : ''}
                         </span>
                       )}
                     </td>
@@ -118,6 +140,38 @@ export function FinanceInvoicesSection({
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {inv.attachmentName && (
+                          <button
+                            type="button"
+                            onClick={() => openFinanceAttachment('invoices', inv.id)}
+                            title={`Ver ${inv.attachmentName}`}
+                            className="rounded p-1.5 text-[#29A8DC] hover:bg-sky-50"
+                          >
+                            <FileText className="h-4 w-4" />
+                          </button>
+                        )}
+                        <label
+                          title={
+                            inv.attachmentName
+                              ? 'Reemplazar comprobante'
+                              : 'Subir comprobante PDF/imagen'
+                          }
+                          className={`cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100 ${
+                            uploadingInvId === inv.id ? 'opacity-50' : ''
+                          }`}
+                        >
+                          <Paperclip className="h-4 w-4" />
+                          <input
+                            type="file"
+                            accept=".pdf,image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            disabled={uploadingInvId === inv.id}
+                            onChange={(e) => {
+                              handleUploadAttachment(inv.id, e.target.files?.[0] || null);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
                         {inv.status !== 'ANULADA' && (
                           <button
                             type="button"

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Receipt, TrendingUp, Wallet, X } from 'lucide-react';
 import { api } from '../../lib/api';
+import { uploadFinanceAttachment } from '../../lib/attachments';
 import { EXPENSE_CATEGORY_META, round2 } from '../../lib/format';
 import type { Currency, ExpenseCategory, ProjectSummary, Supplier } from '../../types';
 import { FinanceInvoiceFields, type InvoiceFormState } from './FinanceInvoiceFields';
@@ -53,6 +54,7 @@ export function FinanceEntryWizardModal({
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('VIATICOS');
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -66,6 +68,7 @@ export function FinanceEntryWizardModal({
     setExpCategory('VIATICOS');
     setExpDesc('');
     setExpAmount('');
+    setAttachmentFile(null);
 
     Promise.all([
       fixedProjectId ? Promise.resolve([]) : api.get<ProjectSummary[]>('/api/projects'),
@@ -98,33 +101,46 @@ export function FinanceEntryWizardModal({
     setError('');
     try {
       if (mode === 'GASTO') {
-        await api.post(`/api/projects/${targetProjectId}/expenses`, {
-          category: expCategory,
-          description: expDesc.trim(),
-          date,
-          currency,
-          exchangeRate: Number(exchangeRate) || defaultUsdRate,
-          amount: Number(expAmount),
-        });
+        const created = await api.post<{ id: number }>(
+          `/api/projects/${targetProjectId}/expenses`,
+          {
+            category: expCategory,
+            description: expDesc.trim(),
+            date,
+            currency,
+            exchangeRate: Number(exchangeRate) || defaultUsdRate,
+            amount: Number(expAmount),
+          },
+        );
+        if (attachmentFile) {
+          await uploadFinanceAttachment('expenses', created.id, attachmentFile);
+        }
       } else {
-        await api.post(`/api/projects/${targetProjectId}/invoices`, {
-          direction: mode,
-          invoiceType: invoiceForm.invoiceType,
-          number: invoiceForm.number.trim(),
-          issueDate: date,
-          status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
-          paidAt: invoiceForm.alreadyPaid ? date : null,
-          supplierId: mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
-          currency,
-          exchangeRate: Number(exchangeRate) || defaultUsdRate,
-          netAmount: netVal,
-          ivaRatePct: Number(invoiceForm.ivaRatePct) || 0,
-          retencionesIva: Number(invoiceForm.retIva) || 0,
-          percepcionesIva: Number(invoiceForm.perIva) || 0,
-          retencionesIibb: Number(invoiceForm.retIibb) || 0,
-          percepcionesIibb: Number(invoiceForm.perIibb) || 0,
-          retencionesGanancias: Number(invoiceForm.retGan) || 0,
-        });
+        const created = await api.post<{ id: number }>(
+          `/api/projects/${targetProjectId}/invoices`,
+          {
+            direction: mode,
+            invoiceType: invoiceForm.invoiceType,
+            number: invoiceForm.number.trim(),
+            issueDate: date,
+            status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
+            paidAt: invoiceForm.alreadyPaid ? date : null,
+            supplierId:
+              mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
+            currency,
+            exchangeRate: Number(exchangeRate) || defaultUsdRate,
+            netAmount: netVal,
+            ivaRatePct: Number(invoiceForm.ivaRatePct) || 0,
+            retencionesIva: Number(invoiceForm.retIva) || 0,
+            percepcionesIva: Number(invoiceForm.perIva) || 0,
+            retencionesIibb: Number(invoiceForm.retIibb) || 0,
+            percepcionesIibb: Number(invoiceForm.perIibb) || 0,
+            retencionesGanancias: Number(invoiceForm.retGan) || 0,
+          },
+        );
+        if (attachmentFile) {
+          await uploadFinanceAttachment('invoices', created.id, attachmentFile);
+        }
       }
       onSaved();
       onClose();
@@ -339,6 +355,18 @@ export function FinanceEntryWizardModal({
                 onChangeExchangeRate={setExchangeRate}
               />
             )}
+
+            <div className="pt-1">
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Adjuntar comprobante PDF / Imagen (opcional)
+              </label>
+              <input
+                type="file"
+                accept=".pdf,image/jpeg,image/png,image/webp"
+                onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs file:mr-2 file:rounded file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
+              />
+            </div>
 
             <div className="flex justify-between pt-2">
               <button

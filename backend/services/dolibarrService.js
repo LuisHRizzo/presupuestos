@@ -32,3 +32,4 @@ export {
   pushProductToDolibarr,
   pushServiceToDolibarr,
 } from './dolibarr/catalogAndBilling.js';
+export { pushUserToDolibarr, runAutoSyncToDolibarr } from './dolibarr/usersAndAutoSync.js';

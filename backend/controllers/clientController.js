@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts } from '../lib/pricing.js';
+import { pushClientToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
 const createClientSchema = z.object({
   nombre: z.string().trim().min(2, 'El nombre del cliente es requerido'),
@@ -156,6 +157,7 @@ export async function createClient(req, res) {
     });
 
     res.status(201).json(client);
+    runAutoSyncToDolibarr(`client:${client.id}`, () => pushClientToDolibarr(client.id));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -270,6 +272,7 @@ export async function createContact(req, res) {
     });
 
     res.status(201).json(contact);
+    runAutoSyncToDolibarr(`client-contact:${clientId}`, () => pushClientToDolibarr(clientId));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
