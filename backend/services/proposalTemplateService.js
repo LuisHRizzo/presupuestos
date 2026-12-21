@@ -6,7 +6,8 @@
 export function buildDefaultProposalData(quote, config = {}) {
   const companyName = config.companyName || 'IOTEK SOLUCIONES S.A.';
   const companyCuit = config.companyCuit || '30-71830403-9';
-  const companyAddress = config.companyAddress || 'Ciudad Autónoma de Buenos Aires, República Argentina';
+  const companyAddress =
+    config.companyAddress || 'Ciudad Autónoma de Buenos Aires, República Argentina';
   const validityDays = config.quoteValidityDays || 15;
 
   const clientName = quote.client?.nombre || '[NOMBRE / RAZÓN SOCIAL DEL CLIENTE]';
@@ -15,7 +16,8 @@ export function buildDefaultProposalData(quote, config = {}) {
 
   const projectTitle = quote.projectName || 'PROVISIÓN E IMPLEMENTACIÓN DE SOLUCIÓN TECNOLÓGICA';
   const esIOTEC = quote.modalidad === 'IOTEC';
-  const currencyLabel = quote.currency === 'ARS' ? 'Pesos Argentinos (ARS)' : 'Dólares Estadounidenses (USD)';
+  const currencyLabel =
+    quote.currency === 'ARS' ? 'Pesos Argentinos (ARS)' : 'Dólares Estadounidenses (USD)';
 
   const todayStr = new Date().toLocaleDateString('es-AR', {
     day: 'numeric',

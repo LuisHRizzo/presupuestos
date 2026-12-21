@@ -2,7 +2,14 @@ import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts, sanitizeProductForRole } from '../lib/pricing.js';
 
-const ALLOWED_SORT = ['codigo', 'descripcion', 'costoBaseUsd', 'stockTotal', 'priceUpdatedAt', 'updatedAt'];
+const ALLOWED_SORT = [
+  'codigo',
+  'descripcion',
+  'costoBaseUsd',
+  'stockTotal',
+  'priceUpdatedAt',
+  'updatedAt',
+];
 
 const createProductSchema = z.object({
   codigo: z.string().trim().min(1, 'Código requerido'),
@@ -116,14 +123,14 @@ export async function listProducts(req, res) {
     ]);
 
     res.json({
-      items: products.map(p => sanitizeProductForRole(p, req.user.role, refPct, staleDays)),
+      items: products.map((p) => sanitizeProductForRole(p, req.user.role, refPct, staleDays)),
       total,
       page,
       pageSize,
       totalPages: Math.max(Math.ceil(total / pageSize), 1),
       filters: {
-        proveedores: distinctProveedores.map(x => x.proveedor).filter(Boolean),
-        marcas: distinctMarcas.map(x => x.marca).filter(Boolean),
+        proveedores: distinctProveedores.map((x) => x.proveedor).filter(Boolean),
+        marcas: distinctMarcas.map((x) => x.marca).filter(Boolean),
       },
     });
   } catch (error) {
@@ -156,7 +163,7 @@ export async function searchProductsHandler(req, res) {
       }),
     ]);
 
-    res.json(products.map(p => sanitizeProductForRole(p, req.user.role, refPct, staleDays)));
+    res.json(products.map((p) => sanitizeProductForRole(p, req.user.role, refPct, staleDays)));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -174,7 +181,7 @@ export async function lookupProductsByCodes(req, res) {
       return res.status(400).json({ error: 'Lista de códigos inválida (máx 300).' });
     }
 
-    const cleanCodes = [...new Set(parsed.data.codes.map(c => c.trim()).filter(Boolean))];
+    const cleanCodes = [...new Set(parsed.data.codes.map((c) => c.trim()).filter(Boolean))];
     if (cleanCodes.length === 0) return res.json({ found: {} });
 
     const [{ refPct, staleDays }, products] = await Promise.all([
@@ -182,7 +189,7 @@ export async function lookupProductsByCodes(req, res) {
       prisma.product.findMany({
         where: {
           activo: true,
-          OR: cleanCodes.map(c => ({ codigo: { equals: c, mode: 'insensitive' } })),
+          OR: cleanCodes.map((c) => ({ codigo: { equals: c, mode: 'insensitive' } })),
         },
       }),
     ]);
@@ -223,7 +230,9 @@ export async function createProduct(req, res) {
     res.status(201).json(sanitizeProductForRole(product, req.user.role, refPct, staleDays));
   } catch (error) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: `Ya existe un producto con código "${req.body.codigo}"` });
+      return res
+        .status(409)
+        .json({ error: `Ya existe un producto con código "${req.body.codigo}"` });
     }
     res.status(500).json({ error: error.message });
   }

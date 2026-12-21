@@ -203,8 +203,7 @@ export function FinancePage() {
               {data.projects.map((p) => {
                 const s = displayCurrency === 'ARS' ? p.summaryArs : p.summaryUsd;
                 const stMeta = PROJECT_STATUS_META[p.status];
-                const taxes =
-                  Math.max(0, s.ivaBalance) + s.iibbNetPayable + s.gananciasNetPayable;
+                const taxes = Math.max(0, s.ivaBalance) + s.iibbNetPayable + s.gananciasNetPayable;
                 return (
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3">

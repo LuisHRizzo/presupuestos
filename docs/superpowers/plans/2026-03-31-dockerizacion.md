@@ -15,6 +15,7 @@
 ### Task 1: Crear Dockerfile
 
 **Files:**
+
 - Create: `Dockerfile`
 
 - [ ] **Step 1: Crear Dockerfile**
@@ -86,6 +87,7 @@ CMD sh -c "node backend/server.js & nginx -g 'daemon off;'"
 ### Task 2: Crear nginx.conf
 
 **Files:**
+
 - Create: `nginx.conf`
 
 - [ ] **Step 1: Crear nginx.conf**
@@ -132,6 +134,7 @@ server {
 ### Task 3: Crear .dockerignore
 
 **Files:**
+
 - Create: `Dockerfile`
 - Create: `.dockerignore`
 
@@ -171,6 +174,7 @@ Thumbs.db
 ### Task 4: Actualizar configuración del backend para producción
 
 **Files:**
+
 - Modify: `backend/server.js`
 
 - [ ] **Step 1: Agregar CORS y configuración de producción en server.js**
@@ -184,6 +188,7 @@ En producción, el backend corre en localhost:3001 dentro del contenedor, accesi
 ### Task 5: Crear docker-compose.yml (opcional pero recomendado)
 
 **Files:**
+
 - Create: `docker-compose.yml`
 
 - [ ] **Step 1: Crear docker-compose.yml**
@@ -195,7 +200,7 @@ services:
   app:
     build: .
     ports:
-      - "3000:80"
+      - '3000:80'
     volumes:
       - db-data:/app/backend/prisma
 
@@ -208,6 +213,7 @@ volumes:
 ### Task 6: Build y test del contenedor
 
 **Files:**
+
 - N/A
 
 - [ ] **Step 1: Build de la imagen**

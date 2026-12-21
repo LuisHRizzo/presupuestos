@@ -49,10 +49,10 @@ export function ImportExcelPage() {
       const res = await api.post<ImportPreviewResponse>('/api/import/preview', fd);
       setPreview(res);
       setProveedor(res.detectedProvider);
-      setSelectedSheets(res.sheets.map(s => s.sheetName));
+      setSelectedSheets(res.sheets.map((s) => s.sheetName));
 
       const initialMappings: Record<string, Record<string, number | null>> = {};
-      res.sheets.forEach(s => {
+      res.sheets.forEach((s) => {
         initialMappings[s.sheetName] = { ...s.suggestedMapping };
       });
       setMappings(initialMappings);
@@ -70,10 +70,13 @@ export function ImportExcelPage() {
     setResultMsg('');
 
     try {
-      const columnMapping: Record<string, { headerRowIndex: number; mapping: Record<string, number | null> }> = {};
+      const columnMapping: Record<
+        string,
+        { headerRowIndex: number; mapping: Record<string, number | null> }
+      > = {};
       preview.sheets
-        .filter(s => selectedSheets.includes(s.sheetName))
-        .forEach(s => {
+        .filter((s) => selectedSheets.includes(s.sheetName))
+        .forEach((s) => {
           columnMapping[s.sheetName] = {
             headerRowIndex: s.headerRowIndex,
             mapping: mappings[s.sheetName] || s.suggestedMapping,
@@ -92,7 +95,7 @@ export function ImportExcelPage() {
       }>('/api/import/commit', fd);
 
       setResultMsg(
-        `Lote #${res.batchId} importado: ${res.stats.productosUpdated} productos actualizados (${res.stats.errors.length} errores).`
+        `Lote #${res.batchId} importado: ${res.stats.productosUpdated} productos actualizados (${res.stats.errors.length} errores).`,
       );
       setPreview(null);
       setFile(null);
@@ -107,7 +110,9 @@ export function ImportExcelPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[#112240]">Importar Lista de Precios (Excel / CSV)</h1>
+        <h1 className="text-2xl font-bold text-[#112240]">
+          Importar Lista de Precios (Excel / CSV)
+        </h1>
         <p className="text-sm text-slate-500">
           Autodetección de proveedor (BigDipper, Hikvision, Acubox) y mapeo manual de columnas.
         </p>
@@ -126,7 +131,7 @@ export function ImportExcelPage() {
           type="file"
           accept=".xls,.xlsx,.csv,text/csv"
           className="hidden"
-          onChange={e => handleFileSelect(e.target.files?.[0] || null)}
+          onChange={(e) => handleFileSelect(e.target.files?.[0] || null)}
         />
       </label>
 
@@ -157,11 +162,7 @@ export function ImportExcelPage() {
             </div>
 
             <div className="flex items-center gap-3">
-              <SupplierSelect
-                value={proveedor}
-                onChange={setProveedor}
-                className="w-44"
-              />
+              <SupplierSelect value={proveedor} onChange={setProveedor} className="w-44" />
               <button
                 onClick={handleCommit}
                 disabled={committing || selectedSheets.length === 0}
@@ -172,21 +173,24 @@ export function ImportExcelPage() {
             </div>
           </div>
 
-          {preview.sheets.map(sheet => {
+          {preview.sheets.map((sheet) => {
             const checked = selectedSheets.includes(sheet.sheetName);
             const sheetMap = mappings[sheet.sheetName] || {};
 
             return (
-              <div key={sheet.sheetName} className="space-y-3 rounded-lg border border-slate-200 p-4">
+              <div
+                key={sheet.sheetName}
+                className="space-y-3 rounded-lg border border-slate-200 p-4"
+              >
                 <label className="flex items-center gap-2 font-semibold text-slate-800">
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={e => {
-                      setSelectedSheets(prev =>
+                    onChange={(e) => {
+                      setSelectedSheets((prev) =>
                         e.target.checked
                           ? [...prev, sheet.sheetName]
-                          : prev.filter(n => n !== sheet.sheetName)
+                          : prev.filter((n) => n !== sheet.sheetName),
                       );
                     }}
                   />
@@ -199,16 +203,16 @@ export function ImportExcelPage() {
                 {checked && (
                   <>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                      {MAPPING_FIELDS.map(f => (
+                      {MAPPING_FIELDS.map((f) => (
                         <div key={f.key}>
                           <label className="mb-1 block text-[11px] font-semibold text-slate-500">
                             {f.label}
                           </label>
                           <select
                             value={sheetMap[f.key] ?? ''}
-                            onChange={e => {
+                            onChange={(e) => {
                               const val = e.target.value === '' ? null : Number(e.target.value);
-                              setMappings(prev => ({
+                              setMappings((prev) => ({
                                 ...prev,
                                 [sheet.sheetName]: {
                                   ...(prev[sheet.sheetName] || {}),
@@ -244,7 +248,10 @@ export function ImportExcelPage() {
                           {sheet.sampleRows.map((row, rIdx) => (
                             <tr key={rIdx}>
                               {sheet.headers.map((_, cIdx) => (
-                                <td key={cIdx} className="max-w-[160px] truncate px-2 py-1 text-slate-600">
+                                <td
+                                  key={cIdx}
+                                  className="max-w-[160px] truncate px-2 py-1 text-slate-600"
+                                >
                                   {String(row[cIdx] ?? '')}
                                 </td>
                               ))}
@@ -279,7 +286,7 @@ export function ImportExcelPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {batches.map(b => (
+              {batches.map((b) => (
                 <tr key={b.id}>
                   <td className="px-4 py-2.5 font-medium text-slate-800">{b.filename}</td>
                   <td className="px-4 py-2.5">{b.proveedor || '-'}</td>

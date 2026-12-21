@@ -40,7 +40,7 @@ export async function login(req, res) {
     const token = jwt.sign(
       { id: user.id, nombre: user.nombre, email: user.email, role: user.role },
       getJwtSecret(),
-      { expiresIn: JWT_EXPIRES }
+      { algorithm: 'HS256', expiresIn: JWT_EXPIRES },
     );
 
     await logAudit(req, {
@@ -60,6 +60,8 @@ export async function login(req, res) {
         email: user.email,
         role: user.role,
         defaultMarkupPct: user.defaultMarkupPct,
+        commissionPct: user.commissionPct,
+        commissionOnAllProjects: user.commissionOnAllProjects,
       },
     });
   } catch (error) {
@@ -79,6 +81,8 @@ export async function me(req, res) {
         email: true,
         role: true,
         defaultMarkupPct: true,
+        commissionPct: true,
+        commissionOnAllProjects: true,
         activo: true,
       },
     });

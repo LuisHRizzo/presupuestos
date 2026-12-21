@@ -14,6 +14,8 @@ const updateConfigSchema = z.object({
   quoteValidityDays: z.coerce.number().int().min(1).max(365).optional(),
   priceStaleDays: z.coerce.number().int().min(1).max(3650).optional(),
   offerLetterSystemPrompt: z.string().nullable().optional(),
+  dolibarrUrl: z.string().trim().url('URL de Dolibarr inválida').nullable().optional(),
+  dolibarrApiKey: z.string().trim().nullable().optional(),
 });
 
 async function ensureConfig() {
@@ -24,32 +26,39 @@ async function ensureConfig() {
   });
 }
 
+function sanitizeConfigForClient(config, role) {
+  const { dolibarrApiKey, ...rest } = config;
+  const dolibarrConfigured = Boolean(dolibarrApiKey || process.env.DOLIBARR_API_KEY);
+  const aiAvailable = isLlmConfigured();
+
+  if (role === 'ADMIN') {
+    return {
+      ...rest,
+      dolibarrConfigured,
+      defaultOfferLetterPrompt: DEFAULT_OFFER_LETTER_PROMPT,
+      aiAvailable,
+    };
+  }
+
+  if (canViewRealCosts(role)) {
+    const { offerLetterSystemPrompt: _adminOnly, dolibarrUrl: _adminUrl, ...pmConfig } = rest;
+    return { ...pmConfig, dolibarrConfigured, aiAvailable };
+  }
+
+  const {
+    referenceMarkupPct: _hiddenRef,
+    offerLetterSystemPrompt: _adminOnly,
+    dolibarrUrl: _adminUrl,
+    ...publicConfig
+  } = rest;
+  return { ...publicConfig, dolibarrConfigured, aiAvailable };
+}
+
 // ── GET /api/config ────────────────────────────────────
 export async function getConfig(req, res) {
   try {
     const config = await ensureConfig();
-    const aiAvailable = isLlmConfigured();
-
-    if (req.user.role === 'ADMIN') {
-      return res.json({
-        ...config,
-        defaultOfferLetterPrompt: DEFAULT_OFFER_LETTER_PROMPT,
-        aiAvailable,
-      });
-    }
-
-    if (canViewRealCosts(req.user.role)) {
-      const { offerLetterSystemPrompt: _adminOnly, ...pmConfig } = config;
-      return res.json({ ...pmConfig, aiAvailable });
-    }
-
-    // INSTALADOR no ve referenceMarkupPct ni offerLetterSystemPrompt
-    const {
-      referenceMarkupPct: _hiddenRef,
-      offerLetterSystemPrompt: _adminOnly,
-      ...publicConfig
-    } = config;
-    res.json({ ...publicConfig, aiAvailable });
+    res.json(sanitizeConfigForClient(config, req.user.role));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -66,6 +75,12 @@ export async function updateConfig(req, res) {
     const data = { ...parsed.data };
     if (req.user.role !== 'ADMIN') {
       delete data.offerLetterSystemPrompt;
+      delete data.dolibarrUrl;
+      delete data.dolibarrApiKey;
+    } else {
+      if (data.dolibarrApiKey === '') {
+        delete data.dolibarrApiKey;
+      }
     }
 
     const prev = await ensureConfig();
@@ -89,11 +104,7 @@ export async function updateConfig(req, res) {
       ]),
     });
 
-    res.json({
-      ...updated,
-      ...(req.user.role === 'ADMIN' ? { defaultOfferLetterPrompt: DEFAULT_OFFER_LETTER_PROMPT } : {}),
-      aiAvailable: isLlmConfigured(),
-    });
+    res.json(sanitizeConfigForClient(updated, req.user.role));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

@@ -109,36 +109,52 @@ export function CatalogPage() {
           <input
             type="text"
             value={q}
-            onChange={e => { setQ(e.target.value); setPage(1); }}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Código, descripción o marca..."
             className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm outline-none focus:border-[#00a3e0]"
           />
         </div>
         <select
           value={proveedor}
-          onChange={e => { setProveedor(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setProveedor(e.target.value);
+            setPage(1);
+          }}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
         >
           <option value="">Todos los proveedores</option>
-          {data?.filters.proveedores.map(p => (
-            <option key={p} value={p}>{p}</option>
+          {data?.filters.proveedores.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
           ))}
         </select>
         <select
           value={marca}
-          onChange={e => { setMarca(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setMarca(e.target.value);
+            setPage(1);
+          }}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
         >
           <option value="">Todas las marcas</option>
-          {data?.filters.marcas.map(m => (
-            <option key={m} value={m}>{m}</option>
+          {data?.filters.marcas.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
           ))}
         </select>
         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
           <input
             type="checkbox"
             checked={inStock}
-            onChange={e => { setInStock(e.target.checked); setPage(1); }}
+            onChange={(e) => {
+              setInStock(e.target.checked);
+              setPage(1);
+            }}
             className="h-4 w-4 rounded border-slate-300"
           />
           Solo con stock
@@ -147,7 +163,10 @@ export function CatalogPage() {
           <input
             type="checkbox"
             checked={staleOnly}
-            onChange={e => { setStaleOnly(e.target.checked); setPage(1); }}
+            onChange={(e) => {
+              setStaleOnly(e.target.checked);
+              setPage(1);
+            }}
             className="h-4 w-4 rounded border-amber-300"
           />
           Precios desactualizados
@@ -174,20 +193,26 @@ export function CatalogPage() {
             <tbody className="divide-y divide-slate-100">
               {loading && (
                 <tr>
-                  <td colSpan={isPrivileged ? 8 : 6} className="px-4 py-8 text-center text-slate-400">
+                  <td
+                    colSpan={isPrivileged ? 8 : 6}
+                    className="px-4 py-8 text-center text-slate-400"
+                  >
                     Cargando catálogo...
                   </td>
                 </tr>
               )}
               {!loading && data?.items.length === 0 && (
                 <tr>
-                  <td colSpan={isPrivileged ? 8 : 6} className="px-4 py-8 text-center text-slate-400">
+                  <td
+                    colSpan={isPrivileged ? 8 : 6}
+                    className="px-4 py-8 text-center text-slate-400"
+                  >
                     Sin productos para los filtros aplicados.
                   </td>
                 </tr>
               )}
               {!loading &&
-                data?.items.map(p => (
+                data?.items.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 font-mono text-xs font-semibold text-[#112240]">
                       {p.codigo}
@@ -258,14 +283,14 @@ export function CatalogPage() {
             <div className="flex gap-2">
               <button
                 disabled={page <= 1}
-                onClick={() => setPage(p => p - 1)}
+                onClick={() => setPage((p) => p - 1)}
                 className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
               >
                 Anterior
               </button>
               <button
                 disabled={page >= data.totalPages}
-                onClick={() => setPage(p => p + 1)}
+                onClick={() => setPage((p) => p + 1)}
                 className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
               >
                 Siguiente
@@ -292,7 +317,7 @@ export function CatalogPage() {
                   type="text"
                   required
                   value={editing.codigo || ''}
-                  onChange={e => setEditing({ ...editing, codigo: e.target.value })}
+                  onChange={(e) => setEditing({ ...editing, codigo: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -301,18 +326,20 @@ export function CatalogPage() {
                 <input
                   type="text"
                   value={editing.marca || ''}
-                  onChange={e => setEditing({ ...editing, marca: e.target.value })}
+                  onChange={(e) => setEditing({ ...editing, marca: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">Descripción *</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Descripción *
+              </label>
               <input
                 type="text"
                 required
                 value={editing.descripcion || ''}
-                onChange={e => setEditing({ ...editing, descripcion: e.target.value })}
+                onChange={(e) => setEditing({ ...editing, descripcion: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -320,18 +347,20 @@ export function CatalogPage() {
               <label className="mb-1 block text-xs font-semibold text-slate-600">Proveedor</label>
               <SupplierSelect
                 value={editing.proveedor || ''}
-                onChange={val => setEditing({ ...editing, proveedor: val })}
+                onChange={(val) => setEditing({ ...editing, proveedor: val })}
               />
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Costo Base USD</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Costo Base USD
+                </label>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
                   value={editing.costoBaseUsd ?? 0}
-                  onChange={e =>
+                  onChange={(e) =>
                     setEditing({ ...editing, costoBaseUsd: parseFloat(e.target.value) || 0 })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -344,7 +373,7 @@ export function CatalogPage() {
                   min="0"
                   step="0.5"
                   value={editing.iva ?? 21}
-                  onChange={e => setEditing({ ...editing, iva: parseFloat(e.target.value) || 0 })}
+                  onChange={(e) => setEditing({ ...editing, iva: parseFloat(e.target.value) || 0 })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -354,7 +383,7 @@ export function CatalogPage() {
                   type="number"
                   min="0"
                   value={editing.stockTotal ?? 0}
-                  onChange={e =>
+                  onChange={(e) =>
                     setEditing({ ...editing, stockTotal: parseInt(e.target.value, 10) || 0 })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

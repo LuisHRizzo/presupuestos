@@ -1,14 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Receipt, TrendingUp, Wallet, X } from 'lucide-react';
+import { ArrowLeft, Receipt, TrendingUp, Wallet, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { EXPENSE_CATEGORY_META, INVOICE_TYPE_META, formatMoney, round2 } from '../../lib/format';
-import type {
-  Currency,
-  ExpenseCategory,
-  InvoiceType,
-  ProjectSummary,
-  Supplier,
-} from '../../types';
+import { EXPENSE_CATEGORY_META, round2 } from '../../lib/format';
+import type { Currency, ExpenseCategory, ProjectSummary, Supplier } from '../../types';
+import { FinanceInvoiceFields, type InvoiceFormState } from './FinanceInvoiceFields';
 
 interface Props {
   open: boolean;
@@ -19,6 +14,20 @@ interface Props {
 }
 
 type EntryMode = 'EMITIDA' | 'RECIBIDA' | 'GASTO';
+
+const INITIAL_INVOICE_FORM: InvoiceFormState = {
+  invoiceType: 'FACTURA_A',
+  number: '',
+  supplierId: '',
+  netAmount: '',
+  ivaRatePct: '21',
+  alreadyPaid: false,
+  retIva: '0',
+  perIva: '0',
+  retIibb: '0',
+  perIibb: '0',
+  retGan: '0',
+};
 
 export function FinanceEntryWizardModal({
   open,
@@ -34,27 +43,13 @@ export function FinanceEntryWizardModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  // Campos comunes
   const [projectId, setProjectId] = useState<number | ''>(fixedProjectId ?? '');
   const [currency, setCurrency] = useState<Currency>('ARS');
   const [exchangeRate, setExchangeRate] = useState(String(defaultUsdRate));
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
 
-  // Campos factura
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>('FACTURA_A');
-  const [number, setNumber] = useState('');
-  const [supplierId, setSupplierId] = useState<number | ''>('');
-  const [netAmount, setNetAmount] = useState('');
-  const [ivaRatePct, setIvaRatePct] = useState('21');
-  const [alreadyPaid, setAlreadyPaid] = useState(false);
-  const [showTaxes, setShowTaxes] = useState(false);
-  const [retIva, setRetIva] = useState('0');
-  const [perIva, setPerIva] = useState('0');
-  const [retIibb, setRetIibb] = useState('0');
-  const [perIibb, setPerIibb] = useState('0');
-  const [retGan, setRetGan] = useState('0');
+  const [invoiceForm, setInvoiceForm] = useState<InvoiceFormState>(INITIAL_INVOICE_FORM);
 
-  // Campos gasto sin factura
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('VIATICOS');
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
@@ -67,18 +62,7 @@ export function FinanceEntryWizardModal({
     setCurrency('ARS');
     setExchangeRate(String(defaultUsdRate));
     setDate(new Date().toISOString().slice(0, 10));
-    setInvoiceType('FACTURA_A');
-    setNumber('');
-    setSupplierId('');
-    setNetAmount('');
-    setIvaRatePct('21');
-    setAlreadyPaid(false);
-    setShowTaxes(false);
-    setRetIva('0');
-    setPerIva('0');
-    setRetIibb('0');
-    setPerIibb('0');
-    setRetGan('0');
+    setInvoiceForm(INITIAL_INVOICE_FORM);
     setExpCategory('VIATICOS');
     setExpDesc('');
     setExpAmount('');
@@ -96,9 +80,11 @@ export function FinanceEntryWizardModal({
 
   if (!open) return null;
 
-  const netVal = Number(netAmount) || 0;
-  const ivaVal = round2(netVal * ((Number(ivaRatePct) || 0) / 100));
-  const totalPreview = round2(netVal + ivaVal + (Number(perIva) || 0) + (Number(perIibb) || 0));
+  const netVal = Number(invoiceForm.netAmount) || 0;
+  const ivaVal = round2(netVal * ((Number(invoiceForm.ivaRatePct) || 0) / 100));
+  const totalPreview = round2(
+    netVal + ivaVal + (Number(invoiceForm.perIva) || 0) + (Number(invoiceForm.perIibb) || 0),
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,21 +109,21 @@ export function FinanceEntryWizardModal({
       } else {
         await api.post(`/api/projects/${targetProjectId}/invoices`, {
           direction: mode,
-          invoiceType,
-          number: number.trim(),
+          invoiceType: invoiceForm.invoiceType,
+          number: invoiceForm.number.trim(),
           issueDate: date,
-          status: alreadyPaid ? 'PAGADA' : 'PENDIENTE',
-          paidAt: alreadyPaid ? date : null,
-          supplierId: mode === 'RECIBIDA' && supplierId ? supplierId : null,
+          status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
+          paidAt: invoiceForm.alreadyPaid ? date : null,
+          supplierId: mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
           currency,
           exchangeRate: Number(exchangeRate) || defaultUsdRate,
           netAmount: netVal,
-          ivaRatePct: Number(ivaRatePct) || 0,
-          retencionesIva: Number(retIva) || 0,
-          percepcionesIva: Number(perIva) || 0,
-          retencionesIibb: Number(retIibb) || 0,
-          percepcionesIibb: Number(perIibb) || 0,
-          retencionesGanancias: Number(retGan) || 0,
+          ivaRatePct: Number(invoiceForm.ivaRatePct) || 0,
+          retencionesIva: Number(invoiceForm.retIva) || 0,
+          percepcionesIva: Number(invoiceForm.perIva) || 0,
+          retencionesIibb: Number(invoiceForm.retIibb) || 0,
+          percepcionesIibb: Number(invoiceForm.perIibb) || 0,
+          retencionesGanancias: Number(invoiceForm.retGan) || 0,
         });
       }
       onSaved();
@@ -167,12 +153,9 @@ export function FinanceEntryWizardModal({
         </div>
 
         {error && (
-          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
         )}
 
-        {/* Paso 1: Elegir tipo */}
         {step === 1 && (
           <div className="mt-4 space-y-3">
             <h3 className="text-sm font-bold text-[#112240]">1. ¿Qué querés cargar?</h3>
@@ -234,7 +217,6 @@ export function FinanceEntryWizardModal({
           </div>
         )}
 
-        {/* Paso 2: Datos mínimos */}
         {step === 2 && (
           <form onSubmit={handleSubmit} className="mt-4 space-y-3">
             {!fixedProjectId && (
@@ -278,9 +260,7 @@ export function FinanceEntryWizardModal({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      Fecha
-                    </label>
+                    <label className="mb-1 block text-xs font-semibold text-slate-600">Fecha</label>
                     <input
                       type="date"
                       value={date}
@@ -345,207 +325,19 @@ export function FinanceEntryWizardModal({
                 </div>
               </>
             ) : (
-              <>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">Tipo</label>
-                    <select
-                      value={invoiceType}
-                      onChange={(e) => setInvoiceType(e.target.value as InvoiceType)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                    >
-                      {Object.entries(INVOICE_TYPE_META).map(([k, m]) => (
-                        <option key={k} value={k}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      N° Comprobante *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={number}
-                      onChange={(e) => setNumber(e.target.value)}
-                      placeholder="0001-00001234"
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {mode === 'RECIBIDA' && (
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      Proveedor
-                    </label>
-                    <select
-                      value={supplierId}
-                      onChange={(e) => setSupplierId(e.target.value ? Number(e.target.value) : '')}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    >
-                      <option value="">Opcional / Otro</option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">Fecha</label>
-                    <input
-                      type="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">Moneda</label>
-                    <select
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value as Currency)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                    >
-                      <option value="ARS">ARS</option>
-                      <option value="USD">USD</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">TC</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={exchangeRate}
-                      onChange={(e) => setExchangeRate(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">
-                      Neto Gravado *
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={netAmount}
-                      onChange={(e) => setNetAmount(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">IVA</label>
-                    <select
-                      value={ivaRatePct}
-                      onChange={(e) => setIvaRatePct(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    >
-                      <option value="21">21%</option>
-                      <option value="10.5">10.5%</option>
-                      <option value="27">27%</option>
-                      <option value="0">0% / Exento</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5">
-                  <span className="text-xs font-medium text-slate-500">Total calculado</span>
-                  <span className="text-base font-bold text-[#112240]">
-                    {formatMoney(totalPreview, currency)}
-                  </span>
-                </div>
-
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={alreadyPaid}
-                    onChange={(e) => setAlreadyPaid(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300"
-                  />
-                  {mode === 'EMITIDA' ? 'Ya está cobrada' : 'Ya está pagada'}
-                </label>
-
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowTaxes(!showTaxes)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#29A8DC] hover:underline"
-                  >
-                    {showTaxes ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    ¿Tiene retenciones o percepciones?
-                  </button>
-                  {showTaxes && (
-                    <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5">
-                      <div>
-                        <label className="block text-[10px] text-slate-500">Ret. IVA</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={retIva}
-                          onChange={(e) => setRetIva(e.target.value)}
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-500">Per. IVA</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={perIva}
-                          onChange={(e) => setPerIva(e.target.value)}
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-500">Ret. IIBB</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={retIibb}
-                          onChange={(e) => setRetIibb(e.target.value)}
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-500">Per. IIBB</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={perIibb}
-                          onChange={(e) => setPerIibb(e.target.value)}
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-500">Ret. Gan.</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={retGan}
-                          onChange={(e) => setRetGan(e.target.value)}
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
+              <FinanceInvoiceFields
+                mode={mode}
+                form={invoiceForm}
+                date={date}
+                currency={currency}
+                exchangeRate={exchangeRate}
+                suppliers={suppliers}
+                totalPreview={totalPreview}
+                onChangeForm={(patch) => setInvoiceForm((prev) => ({ ...prev, ...patch }))}
+                onChangeDate={setDate}
+                onChangeCurrency={setCurrency}
+                onChangeExchangeRate={setExchangeRate}
+              />
             )}
 
             <div className="flex justify-between pt-2">

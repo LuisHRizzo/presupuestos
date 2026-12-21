@@ -9,26 +9,26 @@
 # ─────────────────────────────────────────────────────────
 
 services:
-
   # ── Base de datos — PostgreSQL 16 ─────────────────────
   postgres:
     image: postgres:16-alpine
     container_name: iotec-postgres
     environment:
-      POSTGRES_USER: "${POSTGRES_USER:-iotec}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-iotec_dev_password}"
-      POSTGRES_DB: "${POSTGRES_DB:-iotec_presupuestos}"
+      POSTGRES_USER: '${POSTGRES_USER:-iotec}'
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:-iotec_dev_password}'
+      POSTGRES_DB: '${POSTGRES_DB:-iotec_presupuestos}'
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-iotec} -d ${POSTGRES_DB:-iotec_presupuestos}"]
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-iotec} -d ${POSTGRES_DB:-iotec_presupuestos}']
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - '5432:5432'
 
   # ── Backend — Node.js + Prisma + PostgreSQL ───────────
   backend:
@@ -40,24 +40,24 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: "${DATABASE_URL:-postgresql://iotec:iotec_dev_password@postgres:5432/iotec_presupuestos?schema=public}"
-      JWT_SECRET: "${JWT_SECRET:-iotec-secret-dev-only}"
-      ADMIN_NAME: "${ADMIN_NAME:-Administrador IOTEK}"
-      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@iotek.com.ar}"
-      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-Admin1234!}"
-      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.groq.com/openai/v1}"
-      LLM_API_KEY: "${LLM_API_KEY:-}"
-      LLM_MODEL: "${LLM_MODEL:-qwen/qwen3.8-27b}"
-      NODE_ENV: "production"
+      DATABASE_URL: '${DATABASE_URL:-postgresql://iotec:iotec_dev_password@postgres:5432/iotec_presupuestos?schema=public}'
+      JWT_SECRET: '${JWT_SECRET:-iotec-secret-dev-only}'
+      ADMIN_NAME: '${ADMIN_NAME:-Administrador IOTEK}'
+      ADMIN_EMAIL: '${ADMIN_EMAIL:-admin@iotek.com.ar}'
+      ADMIN_PASSWORD: '${ADMIN_PASSWORD:-Admin1234!}'
+      LLM_BASE_URL: '${LLM_BASE_URL:-https://api.groq.com/openai/v1}'
+      LLM_API_KEY: '${LLM_API_KEY:-}'
+      LLM_MODEL: '${LLM_MODEL:-qwen/qwen3.8-27b}'
+      NODE_ENV: 'production'
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:3001/health || exit 1"]
+      test: ['CMD-SHELL', 'curl -f http://localhost:3001/health || exit 1']
       interval: 20s
       timeout: 10s
       retries: 5
       start_period: 90s
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      - '3001:3001'
 
   # ── Frontend — Nginx sirviendo Vite build ─────────────
   frontend:
@@ -69,7 +69,7 @@ services:
       - backend
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - '3000:80'
 
 # ── Volumen para PostgreSQL ─────────────────────────────
 volumes:

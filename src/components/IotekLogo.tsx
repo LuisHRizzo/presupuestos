@@ -11,19 +11,49 @@ interface IotekLogoProps {
  * Isotipo oficial 2D IOTEK (anillo central + 3 brazos a 120° exactos + 3 nodos).
  * Sin sombras, sin degradés, geometría plana.
  */
-function Isotipo({ color = '#29A8DC', className = 'h-9 w-9' }: { color?: string; className?: string }) {
+function Isotipo({
+  color = '#29A8DC',
+  className = 'h-9 w-9',
+}: {
+  color?: string;
+  className?: string;
+}) {
   return (
     <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
       {/* Anillo central */}
       <circle cx="52" cy="50" r="20" stroke={color} strokeWidth="9.5" />
       {/* Brazo izquierdo (180°) */}
-      <line x1="32" y1="50" x2="16" y2="50" stroke={color} strokeWidth="8.5" strokeLinecap="round" />
+      <line
+        x1="32"
+        y1="50"
+        x2="16"
+        y2="50"
+        stroke={color}
+        strokeWidth="8.5"
+        strokeLinecap="round"
+      />
       <circle cx="14" cy="50" r="7.5" fill={color} />
       {/* Brazo superior derecho (-60°) */}
-      <line x1="62" y1="32.7" x2="70" y2="18.8" stroke={color} strokeWidth="8.5" strokeLinecap="round" />
+      <line
+        x1="62"
+        y1="32.7"
+        x2="70"
+        y2="18.8"
+        stroke={color}
+        strokeWidth="8.5"
+        strokeLinecap="round"
+      />
       <circle cx="71.5" cy="16.2" r="7.5" fill={color} />
       {/* Brazo inferior derecho (+60°) */}
-      <line x1="62" y1="67.3" x2="70" y2="81.2" stroke={color} strokeWidth="8.5" strokeLinecap="round" />
+      <line
+        x1="62"
+        y1="67.3"
+        x2="70"
+        y2="81.2"
+        stroke={color}
+        strokeWidth="8.5"
+        strokeLinecap="round"
+      />
       <circle cx="71.5" cy="83.8" r="7.5" fill={color} />
     </svg>
   );
@@ -32,7 +62,13 @@ function Isotipo({ color = '#29A8DC', className = 'h-9 w-9' }: { color?: string;
 /**
  * Wordmark IOTEK geométrico fiel al manual de marca.
  */
-function Wordmark({ color = '#071A2B', className = 'h-6' }: { color?: string; className?: string }) {
+function Wordmark({
+  color = '#071A2B',
+  className = 'h-6',
+}: {
+  color?: string;
+  className?: string;
+}) {
   return (
     <svg viewBox="0 0 190 42" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
       {/* I */}

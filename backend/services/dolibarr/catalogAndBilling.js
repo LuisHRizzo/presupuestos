@@ -1,0 +1,367 @@
+import prisma from '../../lib/prisma.js';
+import { dolibarrRequest, sanitizeForLatin1, toUnixSeconds } from './client.js';
+import { pushClientToDolibarr, pushSupplierToDolibarr } from './thirdparties.js';
+
+async function findDolibarrProductByRef(ref) {
+  if (!ref) return null;
+  try {
+    const found = await dolibarrRequest(`/products/ref/${encodeURIComponent(ref)}`);
+    const id = Number(found?.id);
+    return id && !Number.isNaN(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pushProductToDolibarr(productId) {
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) throw new Error('Producto no encontrado.');
+
+  const payload = {
+    type: 0,
+    ref: sanitizeForLatin1(product.codigo),
+    label: sanitizeForLatin1(product.descripcion),
+    cost_price: Number(product.costoBaseUsd) || 0,
+    price: Number(product.precioPmp || product.costoBaseUsd) || 0,
+    tva_tx: Number(product.iva) || 21,
+    status: product.activo ? 1 : 0,
+    status_buy: product.activo ? 1 : 0,
+  };
+
+  let dolibarrId = product.dolibarrId;
+  if (!dolibarrId) {
+    dolibarrId = await findDolibarrProductByRef(payload.ref);
+  }
+  if (dolibarrId) {
+    await dolibarrRequest(`/products/${dolibarrId}`, { method: 'PUT', body: payload });
+  } else {
+    const createdId = await dolibarrRequest('/products', { method: 'POST', body: payload });
+    dolibarrId = Number(createdId?.id ?? createdId);
+    if (!dolibarrId || Number.isNaN(dolibarrId)) {
+      throw new Error('Dolibarr no devolvió un ID válido al crear el producto.');
+    }
+  }
+
+  await prisma.product.update({
+    where: { id: product.id },
+    data: { dolibarrId, dolibarrSyncedAt: new Date() },
+  });
+
+  return { productId: product.id, dolibarrId };
+}
+
+export async function pushServiceToDolibarr(serviceId) {
+  const service = await prisma.serviceItem.findUnique({ where: { id: serviceId } });
+  if (!service) throw new Error('Servicio no encontrado.');
+
+  const payload = {
+    type: 1,
+    ref: sanitizeForLatin1(service.codigo),
+    label: sanitizeForLatin1(service.descripcion),
+    cost_price: Number(service.costoBaseUsd) || 0,
+    price: Number(service.costoBaseUsd) || 0,
+    tva_tx: Number(service.iva) || 21,
+    status: service.activo ? 1 : 0,
+  };
+
+  let dolibarrId = service.dolibarrId;
+  if (!dolibarrId) {
+    dolibarrId = await findDolibarrProductByRef(payload.ref);
+  }
+  if (dolibarrId) {
+    await dolibarrRequest(`/products/${dolibarrId}`, { method: 'PUT', body: payload });
+  } else {
+    const createdId = await dolibarrRequest('/products', { method: 'POST', body: payload });
+    dolibarrId = Number(createdId?.id ?? createdId);
+    if (!dolibarrId || Number.isNaN(dolibarrId)) {
+      throw new Error('Dolibarr no devolvió un ID válido al crear el servicio.');
+    }
+  }
+
+  await prisma.serviceItem.update({
+    where: { id: service.id },
+    data: { dolibarrId, dolibarrSyncedAt: new Date() },
+  });
+
+  return { serviceId: service.id, dolibarrId };
+}
+
+export async function pushAllCatalogToDolibarr() {
+  const [products, services] = await Promise.all([
+    prisma.product.findMany({
+      where: { activo: true },
+      select: { id: true, codigo: true },
+      orderBy: { id: 'asc' },
+    }),
+    prisma.serviceItem.findMany({
+      where: { activo: true },
+      select: { id: true, codigo: true },
+      orderBy: { id: 'asc' },
+    }),
+  ]);
+
+  let productsPushed = 0;
+  let servicesPushed = 0;
+  const errors = [];
+
+  for (const p of products) {
+    try {
+      await pushProductToDolibarr(p.id);
+      productsPushed += 1;
+    } catch (err) {
+      errors.push({ type: 'PRODUCT', codigo: p.codigo, error: err.message });
+    }
+  }
+
+  for (const s of services) {
+    try {
+      await pushServiceToDolibarr(s.id);
+      servicesPushed += 1;
+    } catch (err) {
+      errors.push({ type: 'SERVICE', codigo: s.codigo, error: err.message });
+    }
+  }
+
+  return {
+    productsTotal: products.length,
+    productsPushed,
+    servicesTotal: services.length,
+    servicesPushed,
+    errors,
+  };
+}
+
+export async function pullCatalogFromDolibarr(userId) {
+  let remoteItems = [];
+  try {
+    const res = await dolibarrRequest('/products', {
+      query: { limit: 200, sortfield: 't.rowid', sortorder: 'ASC' },
+    });
+    if (Array.isArray(res)) remoteItems = res;
+  } catch (err) {
+    if (!err.message.includes('(404)')) throw err;
+  }
+
+  let productsCreated = 0;
+  let productsUpdated = 0;
+  let servicesCreated = 0;
+  let servicesUpdated = 0;
+  let importBatchId = null;
+  const now = new Date();
+
+  for (const item of remoteItems) {
+    const dolibarrId = Number(item.id);
+    const codigo = sanitizeForLatin1(item.ref || '');
+    const descripcion = sanitizeForLatin1(item.label || item.description || '');
+    if (!dolibarrId || !codigo || !descripcion) continue;
+
+    const isService = Number(item.type) === 1;
+    const cost = Number(item.cost_price) || Number(item.price) || 0;
+    const price = Number(item.price) || cost;
+    const iva = Number(item.tva_tx) || 21;
+
+    if (isService) {
+      let local = await prisma.serviceItem.findUnique({ where: { dolibarrId } });
+      if (!local) local = await prisma.serviceItem.findUnique({ where: { codigo } });
+
+      if (local) {
+        await prisma.serviceItem.update({
+          where: { id: local.id },
+          data: { dolibarrId, dolibarrSyncedAt: now },
+        });
+        servicesUpdated += 1;
+      } else {
+        await prisma.serviceItem.create({
+          data: {
+            codigo,
+            descripcion,
+            tipo: 'INGENIERIA',
+            costoBaseUsd: cost,
+            iva,
+            unidad: 'servicio',
+            dolibarrId,
+            dolibarrSyncedAt: now,
+          },
+        });
+        servicesCreated += 1;
+      }
+    } else {
+      let local = await prisma.product.findUnique({ where: { dolibarrId } });
+      if (!local) local = await prisma.product.findUnique({ where: { codigo } });
+
+      if (local) {
+        await prisma.product.update({
+          where: { id: local.id },
+          data: { dolibarrId, dolibarrSyncedAt: now },
+        });
+        productsUpdated += 1;
+      } else {
+        if (!importBatchId) {
+          const batch = await prisma.importBatch.create({
+            data: {
+              filename: 'DOLIBARR_SYNC',
+              proveedor: 'DOLIBARR',
+              status: 'SUCCESS',
+              totalRows: remoteItems.length,
+              userId,
+            },
+          });
+          importBatchId = batch.id;
+        }
+        await prisma.product.create({
+          data: {
+            codigo,
+            descripcion,
+            proveedor: 'DOLIBARR',
+            costoBaseUsd: cost,
+            precioPmp: price,
+            iva,
+            importBatchId,
+            dolibarrId,
+            dolibarrSyncedAt: now,
+          },
+        });
+        productsCreated += 1;
+      }
+    }
+  }
+
+  return {
+    fetched: remoteItems.length,
+    productsCreated,
+    productsUpdated,
+    servicesCreated,
+    servicesUpdated,
+  };
+}
+
+export async function pushInvoiceToDolibarr(invoiceId) {
+  const invoice = await prisma.projectInvoice.findUnique({
+    where: { id: invoiceId },
+    include: {
+      project: { include: { client: true } },
+      supplier: true,
+    },
+  });
+  if (!invoice || invoice.deletedAt) throw new Error('Factura no encontrada.');
+
+  let dolibarrId = invoice.dolibarrId;
+  const projectDolibarrId = invoice.project?.dolibarrId ?? null;
+  const dateSec = toUnixSeconds(invoice.issueDate) || Math.floor(Date.now() / 1000);
+  const dueSec = toUnixSeconds(invoice.dueDate);
+
+  if (invoice.direction === 'EMITIDA') {
+    const client = invoice.project?.client;
+    if (!client) throw new Error('La factura emitida requiere un cliente en el proyecto.');
+    let clientDolibarrId = client.dolibarrId;
+    if (!clientDolibarrId) {
+      const syncedClient = await pushClientToDolibarr(client.id);
+      clientDolibarrId = syncedClient.dolibarrId;
+    }
+
+    const payload = {
+      socid: clientDolibarrId,
+      date: dateSec,
+      ...(dueSec ? { date_lim_reglement: dueSec } : {}),
+      ref_client: sanitizeForLatin1(invoice.number),
+      note_private: sanitizeForLatin1(invoice.notes || ''),
+      multicurrency_code: invoice.currency === 'ARS' ? 'ARS' : 'USD',
+      ...(projectDolibarrId ? { fk_project: projectDolibarrId } : {}),
+    };
+
+    if (dolibarrId) {
+      await dolibarrRequest(`/invoices/${dolibarrId}`, { method: 'PUT', body: payload });
+    } else {
+      const createdId = await dolibarrRequest('/invoices', { method: 'POST', body: payload });
+      dolibarrId = Number(createdId?.id ?? createdId);
+      if (!dolibarrId || Number.isNaN(dolibarrId)) {
+        throw new Error('Dolibarr no devolvió un ID válido al crear la factura.');
+      }
+      await dolibarrRequest(`/invoices/${dolibarrId}/lines`, {
+        method: 'POST',
+        body: {
+          desc: sanitizeForLatin1(
+            `${invoice.invoiceType} ${invoice.number} (${invoice.project.code})`,
+          ),
+          subprice: Number(invoice.netAmount) || 0,
+          qty: 1,
+          tva_tx: Number(invoice.ivaRatePct) || 0,
+          product_type: 1,
+        },
+      });
+    }
+  } else {
+    if (!invoice.supplierId || !invoice.supplier) {
+      throw new Error(
+        'Para enviar una factura recibida a Dolibarr debe tener un proveedor asignado.',
+      );
+    }
+    let supplierDolibarrId = invoice.supplier.dolibarrId;
+    if (!supplierDolibarrId) {
+      const syncedSup = await pushSupplierToDolibarr(invoice.supplierId);
+      supplierDolibarrId = syncedSup.dolibarrId;
+    }
+
+    const payload = {
+      socid: supplierDolibarrId,
+      ref_supplier: sanitizeForLatin1(invoice.number),
+      date: dateSec,
+      ...(dueSec ? { date_echeance: dueSec } : {}),
+      note_private: sanitizeForLatin1(invoice.notes || ''),
+      multicurrency_code: invoice.currency === 'ARS' ? 'ARS' : 'USD',
+      ...(projectDolibarrId ? { fk_project: projectDolibarrId } : {}),
+    };
+
+    if (dolibarrId) {
+      await dolibarrRequest(`/supplierinvoices/${dolibarrId}`, { method: 'PUT', body: payload });
+    } else {
+      const createdId = await dolibarrRequest('/supplierinvoices', {
+        method: 'POST',
+        body: payload,
+      });
+      dolibarrId = Number(createdId?.id ?? createdId);
+      if (!dolibarrId || Number.isNaN(dolibarrId)) {
+        throw new Error('Dolibarr no devolvió un ID válido al crear la factura de proveedor.');
+      }
+      await dolibarrRequest(`/supplierinvoices/${dolibarrId}/lines`, {
+        method: 'POST',
+        body: {
+          desc: sanitizeForLatin1(
+            `${invoice.invoiceType} ${invoice.number} (${invoice.project.code})`,
+          ),
+          pu_ht: Number(invoice.netAmount) || 0,
+          qty: 1,
+          tva_tx: Number(invoice.ivaRatePct) || 0,
+          product_type: 1,
+        },
+      });
+    }
+  }
+
+  await prisma.projectInvoice.update({
+    where: { id: invoice.id },
+    data: { dolibarrId, dolibarrSyncedAt: new Date() },
+  });
+
+  return { invoiceId: invoice.id, direction: invoice.direction, dolibarrId };
+}
+
+export async function pushAllInvoicesToDolibarr() {
+  const invoices = await prisma.projectInvoice.findMany({
+    where: { deletedAt: null, status: { not: 'ANULADA' } },
+    select: { id: true, number: true },
+    orderBy: { id: 'asc' },
+  });
+
+  let pushed = 0;
+  const errors = [];
+  for (const inv of invoices) {
+    try {
+      await pushInvoiceToDolibarr(inv.id);
+      pushed += 1;
+    } catch (err) {
+      errors.push({ invoiceId: inv.id, number: inv.number, error: err.message });
+    }
+  }
+  return { total: invoices.length, pushed, errors };
+}

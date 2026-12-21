@@ -124,9 +124,7 @@ export function PreventaSection({ opportunityId, preventa, onUpdated }: Props) {
           <span className="text-sm font-bold text-[#112240]">Relevamiento Preventa</span>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              completed
-                ? 'bg-emerald-50 text-emerald-700'
-                : 'bg-amber-50 text-amber-700'
+              completed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
             }`}
           >
             {completed
@@ -145,7 +143,9 @@ export function PreventaSection({ opportunityId, preventa, onUpdated }: Props) {
 
       {expanded && (
         <div className="space-y-3 border-t border-slate-100 p-4">
-          {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
+          {error && (
+            <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
+          )}
 
           {!completed && missing.length > 0 && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">

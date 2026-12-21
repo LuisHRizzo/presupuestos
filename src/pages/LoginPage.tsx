@@ -63,7 +63,7 @@ export function LoginPage() {
                 type="email"
                 required
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="usuario@iotec.local"
                 className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-[#00a3e0] focus:ring-2 focus:ring-[#00a3e0]/20"
               />
@@ -80,7 +80,7 @@ export function LoginPage() {
                 type="password"
                 required
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-[#00a3e0] focus:ring-2 focus:ring-[#00a3e0]/20"
               />

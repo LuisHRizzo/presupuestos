@@ -2,7 +2,7 @@ export function isLlmConfigured() {
   return Boolean(
     process.env.LLM_BASE_URL?.trim() &&
     process.env.LLM_API_KEY?.trim() &&
-    process.env.LLM_MODEL?.trim()
+    process.env.LLM_MODEL?.trim(),
   );
 }
 
@@ -155,7 +155,8 @@ export function buildSanitizedOfferPayload(input = {}, companyConfig = {}) {
     empresa: {
       nombre: companyConfig.companyName || 'IOTEK SOLUCIONES S.A.',
       cuit: companyConfig.companyCuit || '30-71830403-9',
-      domicilio: companyConfig.companyAddress || 'Ciudad Autónoma de Buenos Aires, República Argentina',
+      domicilio:
+        companyConfig.companyAddress || 'Ciudad Autónoma de Buenos Aires, República Argentina',
     },
     validezDias: Number(companyConfig.quoteValidityDays) || 15,
     numero: input.numero ? String(input.numero) : null,
@@ -229,7 +230,7 @@ export async function generateOfferLetter(rawInput, companyConfig = {}) {
 
   if (response.status === 429) {
     const err = new Error(
-      'Límite de solicitudes alcanzado en Groq (HTTP 429). Esperá unos segundos y volvé a intentar.'
+      'Límite de solicitudes alcanzado en Groq (HTTP 429). Esperá unos segundos y volvé a intentar.',
     );
     err.status = 429;
     throw err;
@@ -237,7 +238,9 @@ export async function generateOfferLetter(rawInput, companyConfig = {}) {
 
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    const err = new Error(`Error del proveedor LLM (HTTP ${response.status}): ${detail.slice(0, 200)}`);
+    const err = new Error(
+      `Error del proveedor LLM (HTTP ${response.status}): ${detail.slice(0, 200)}`,
+    );
     err.status = 502;
     throw err;
   }

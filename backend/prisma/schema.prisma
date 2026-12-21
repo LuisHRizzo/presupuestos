@@ -117,6 +117,8 @@ enum ExpenseCategory {
   MANO_OBRA
   MATERIALES_MENORES
   PEAJES
+  PROVEEDOR
+  COMISIONES
   OTRO
 }
 
@@ -144,6 +146,12 @@ enum AssessmentStatus {
   COMPLETED
 }
 
+enum CommissionStatus {
+  PENDIENTE
+  PARCIAL
+  PAGADA
+}
+
 // Configuración global del sistema (singleton id=1)
 model SystemConfig {
   id                 Int      @id @default(1)
@@ -158,6 +166,8 @@ model SystemConfig {
   defaultIibbRatePct      Float    @default(3.5)
   defaultGananciasRatePct Float    @default(30)
   offerLetterSystemPrompt String?
+  dolibarrUrl             String?  @default("https://crm.iotek.com.ar/api/index.php")
+  dolibarrApiKey          String?
   updatedAt               DateTime @updatedAt
 }
 
@@ -170,8 +180,11 @@ model Supplier {
   email     String?
   notas     String?
   activo           Boolean           @default(true)
+  dolibarrId       Int?              @unique
+  dolibarrSyncedAt DateTime?
   projectMaterials ProjectMaterial[]
   invoices         ProjectInvoice[]
+  expenses         ProjectExpense[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 }
@@ -182,9 +195,11 @@ model User {
   nombre           String
   email            String        @unique
   password         String
-  role             Role          @default(INSTALADOR)
-  defaultMarkupPct Float         @default(0)
-  activo           Boolean       @default(true)
+  role                    Role          @default(INSTALADOR)
+  defaultMarkupPct        Float         @default(0)
+  commissionPct           Float         @default(0)
+  commissionOnAllProjects Boolean       @default(false)
+  activo                  Boolean       @default(true)
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -201,6 +216,7 @@ model User {
   auditLogs          AuditLog[]
   completedPreventas PreventaAssessment[] @relation("PreventaCompletedBy")
   approvedQuotes     Quote[]              @relation("QuoteManagerApprover")
+  projectCommissions ProjectCommission[]
 }
 
 // Clientes (CRM)
@@ -212,9 +228,11 @@ model Client {
   telefono      String?
   email         String?
   notas         String?
-  ownerId       Int
-  owner         User          @relation(fields: [ownerId], references: [id])
-  quotes        Quote[]
+  ownerId         Int
+  owner           User          @relation(fields: [ownerId], references: [id])
+  dolibarrId      Int?          @unique
+  dolibarrSyncedAt DateTime?
+  quotes          Quote[]
   contacts      Contact[]
   opportunities Opportunity[]
   activities    Activity[]
@@ -232,9 +250,11 @@ model Contact {
   cargo         String?
   telefono      String?
   email         String?
-  esPrincipal   Boolean       @default(false)
-  notas         String?
-  opportunities Opportunity[]
+  esPrincipal     Boolean       @default(false)
+  notas           String?
+  dolibarrId      Int?          @unique
+  dolibarrSyncedAt DateTime?
+  opportunities   Opportunity[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 }
@@ -341,6 +361,8 @@ model Product {
   stockTotal     Int         @default(0)
   activo         Boolean     @default(true)
   priceUpdatedAt DateTime    @default(now())
+  dolibarrId     Int?        @unique
+  dolibarrSyncedAt DateTime?
 
   importBatchId  Int
   importBatch   ImportBatch @relation(fields: [importBatchId], references: [id])
@@ -359,6 +381,8 @@ model ServiceItem {
   unidad       String    // "hora", "jornada", "media jornada", "pack", "servicio"
   activo         Boolean   @default(true)
   priceUpdatedAt DateTime  @default(now())
+  dolibarrId     Int?      @unique
+  dolibarrSyncedAt DateTime?
   kitItems       KitItem[]
   updatedAt    DateTime  @updatedAt
 }
@@ -417,6 +441,9 @@ model Quote {
   managerApprovedById  Int?
   managerApprovedBy    User?       @relation("QuoteManagerApprover", fields: [managerApprovedById], references: [id], onDelete: SetNull)
   managerApprovalNotes String?
+
+  dolibarrId           Int?        @unique
+  dolibarrSyncedAt     DateTime?
 
   clientId           Int?
   client             Client?      @relation(fields: [clientId], references: [id])
@@ -496,12 +523,15 @@ model Project {
   deletedAt                  DateTime?
   deletedById                Int?
   deletionReason             String?
+  dolibarrId                 Int?                  @unique
+  dolibarrSyncedAt           DateTime?
   phases           ProjectPhase[]
   tasks            ProjectTask[]
   materials        ProjectMaterial[]
   invoices         ProjectInvoice[]
   expenses         ProjectExpense[]
   subscriptions    ProjectSubscription[]
+  commissions      ProjectCommission[]
   createdAt        DateTime              @default(now())
   updatedAt      DateTime          @updatedAt
 }
@@ -612,6 +642,8 @@ model ProjectInvoice {
   deletedAt            DateTime?
   deletedById          Int?
   deletionReason       String?
+  dolibarrId           Int?                @unique
+  dolibarrSyncedAt     DateTime?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 }
@@ -627,6 +659,8 @@ model ProjectExpense {
   exchangeRate Float           @default(1)
   amount       Float
   notes        String?
+  supplierId   Int?
+  supplier     Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   userId       Int
   user         User            @relation(fields: [userId], references: [id])
   createdAt    DateTime        @default(now())
@@ -691,4 +725,31 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([projectId])
   @@index([opportunityId])
+}
+
+// ── COMISIONES POR PROYECTO ─────────────────────────────
+
+model ProjectCommission {
+  id               Int              @id @default(autoincrement())
+  projectId        Int
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId           Int?
+  user             User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  personName       String?
+  roleLabel        String?
+  commissionPct    Float            @default(0)
+  baseAmount       Float            @default(0)
+  commissionAmount Float            @default(0)
+  paidAmount       Float            @default(0)
+  currency         Currency         @default(USD)
+  exchangeRate     Float?
+  status           CommissionStatus @default(PENDIENTE)
+  paidAt           DateTime?
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([status])
 }

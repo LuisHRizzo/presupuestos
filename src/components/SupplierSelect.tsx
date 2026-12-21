@@ -46,10 +46,10 @@ export function SupplierSelect({
     try {
       const created = await api.post<Supplier>('/api/suppliers', { nombre: clean });
       if (!externalSuppliers) {
-        setInternalSuppliers(prev =>
-          [...prev.filter(s => s.id !== created.id), created].sort((a, b) =>
-            a.nombre.localeCompare(b.nombre)
-          )
+        setInternalSuppliers((prev) =>
+          [...prev.filter((s) => s.id !== created.id), created].sort((a, b) =>
+            a.nombre.localeCompare(b.nombre),
+          ),
         );
       }
       onSupplierCreated?.(created);
@@ -64,7 +64,7 @@ export function SupplierSelect({
   };
 
   const hasCurrentInList =
-    !value || list.some(s => s.nombre.toLowerCase() === value.toLowerCase());
+    !value || list.some((s) => s.nombre.toLowerCase() === value.toLowerCase());
 
   if (adding) {
     return (
@@ -73,8 +73,8 @@ export function SupplierSelect({
           <input
             type="text"
             value={newName}
-            onChange={e => setNewName(e.target.value)}
-            onKeyDown={e => {
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 handleCreate();
@@ -116,12 +116,12 @@ export function SupplierSelect({
     <div className={`flex items-center gap-1 ${className}`}>
       <select
         value={value}
-        onChange={e => onChange(e.target.value)}
+        onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#29A8DC]"
       >
         <option value="">{placeholder}</option>
         {!hasCurrentInList && <option value={value}>{value}</option>}
-        {list.map(s => (
+        {list.map((s) => (
           <option key={s.id} value={s.nombre}>
             {s.nombre}
           </option>

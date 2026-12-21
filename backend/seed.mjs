@@ -45,13 +45,62 @@ async function seedInitialAdmin() {
 
 async function seedDefaultServices() {
   const servicios = [
-    { codigo: 'SRV-SOP-5H',   descripcion: 'Pack Soporte Básico 5 horas',        tipo: 'HORAS_SOPORTE',       costoBaseUsd: 0, iva: 21, unidad: 'pack'          },
-    { codigo: 'SRV-SOP-20H',  descripcion: 'Pack Soporte Avanzado 20 horas',     tipo: 'HORAS_SOPORTE',       costoBaseUsd: 0, iva: 21, unidad: 'pack'          },
-    { codigo: 'SRV-ING-H',    descripcion: 'Hora de Ingeniería y Desarrollo',    tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'hora'          },
-    { codigo: 'SRV-INST-JOR', descripcion: 'Jornada de Instalación (8hs)',       tipo: 'JORNADA_INSTALACION', costoBaseUsd: 0, iva: 21, unidad: 'jornada'       },
-    { codigo: 'SRV-INST-MED', descripcion: 'Media Jornada de Instalación (4hs)', tipo: 'JORNADA_INSTALACION', costoBaseUsd: 0, iva: 21, unidad: 'media jornada' },
-    { codigo: 'SRV-PUESTA',   descripcion: 'Puesta en Marcha y Configuración',   tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'servicio'      },
-    { codigo: 'SRV-CAP-H',    descripcion: 'Hora de Capacitación al Usuario',    tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'hora'          },
+    {
+      codigo: 'SRV-SOP-5H',
+      descripcion: 'Pack Soporte Básico 5 horas',
+      tipo: 'HORAS_SOPORTE',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'pack',
+    },
+    {
+      codigo: 'SRV-SOP-20H',
+      descripcion: 'Pack Soporte Avanzado 20 horas',
+      tipo: 'HORAS_SOPORTE',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'pack',
+    },
+    {
+      codigo: 'SRV-ING-H',
+      descripcion: 'Hora de Ingeniería y Desarrollo',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'hora',
+    },
+    {
+      codigo: 'SRV-INST-JOR',
+      descripcion: 'Jornada de Instalación (8hs)',
+      tipo: 'JORNADA_INSTALACION',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'jornada',
+    },
+    {
+      codigo: 'SRV-INST-MED',
+      descripcion: 'Media Jornada de Instalación (4hs)',
+      tipo: 'JORNADA_INSTALACION',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'media jornada',
+    },
+    {
+      codigo: 'SRV-PUESTA',
+      descripcion: 'Puesta en Marcha y Configuración',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'servicio',
+    },
+    {
+      codigo: 'SRV-CAP-H',
+      descripcion: 'Hora de Capacitación al Usuario',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'hora',
+    },
   ];
 
   let creados = 0;

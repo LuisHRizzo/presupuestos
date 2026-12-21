@@ -23,7 +23,7 @@ export function calcLinePricing({
   descuentoPct = 0,
 }) {
   const precioReferenciaUsd = calcReferencePriceUsd(costoBaseUsd, referenceMarkupPct);
-  const rate = currency === 'ARS' ? (Number(exchangeRate) || 1) : 1;
+  const rate = currency === 'ARS' ? Number(exchangeRate) || 1 : 1;
   const sellerFactor = 1 + (Number(sellerMarkupPct) || 0) / 100;
   const discountFactor = 1 - Math.min(Math.max(Number(descuentoPct) || 0, 0), 100) / 100;
 
@@ -61,7 +61,12 @@ export function computePriceFreshness(priceUpdatedAt, priceStaleDays = 60) {
   };
 }
 
-export function sanitizeProductForRole(product, role, referenceMarkupPct = 30, priceStaleDays = 60) {
+export function sanitizeProductForRole(
+  product,
+  role,
+  referenceMarkupPct = 30,
+  priceStaleDays = 60,
+) {
   const precioReferenciaUsd = calcReferencePriceUsd(product.costoBaseUsd, referenceMarkupPct);
   const freshness = computePriceFreshness(product.priceUpdatedAt, priceStaleDays);
 
@@ -94,7 +99,12 @@ export function sanitizeProductForRole(product, role, referenceMarkupPct = 30, p
   return base;
 }
 
-export function sanitizeServiceForRole(service, role, referenceMarkupPct = 30, priceStaleDays = 60) {
+export function sanitizeServiceForRole(
+  service,
+  role,
+  referenceMarkupPct = 30,
+  priceStaleDays = 60,
+) {
   const precioReferenciaUsd = calcReferencePriceUsd(service.costoBaseUsd, referenceMarkupPct);
   const freshness = computePriceFreshness(service.priceUpdatedAt, priceStaleDays);
 
@@ -121,4 +131,45 @@ export function sanitizeServiceForRole(service, role, referenceMarkupPct = 30, p
   }
 
   return base;
+}
+
+/**
+ * Calcula la base comisionable de un presupuesto:
+ * Suma por ítem del valor de referencia (precioReferenciaUsd * cantidad),
+ * antes de aplicar el markup único de Iotek (sellerMarkupPct) e IVA.
+ */
+export function calcQuoteCommissionBase(quote) {
+  if (!quote) {
+    return { currency: 'USD', totalCost: 0, totalBeforeIotekMarkup: 0, extraBaseAmount: 0 };
+  }
+
+  const currency = quote.currency === 'ARS' ? 'ARS' : 'USD';
+  const rate = currency === 'ARS' ? Number(quote.exchangeRate) || 1 : 1;
+
+  let totalCostUsd = 0;
+  let totalBeforeIotekUsd = 0;
+
+  for (const item of quote.items || []) {
+    const qty = Math.max(parseInt(item.cantidad, 10) || 1, 1);
+    const costUsd = Number(item.costoBaseUsd) || 0;
+    const refUsd = Number(item.precioReferenciaUsd) || 0;
+
+    totalCostUsd += costUsd * qty;
+    totalBeforeIotekUsd += refUsd * qty;
+  }
+
+  const totalBeforeIotekMarkup = round2(totalBeforeIotekUsd * rate);
+
+  return {
+    currency,
+    totalCost: round2(totalCostUsd * rate),
+    totalBeforeIotekMarkup,
+    extraBaseAmount: totalBeforeIotekMarkup,
+  };
+}
+
+export function calcCommissionAmount(baseAmount, commissionPct) {
+  const base = Math.max(0, Number(baseAmount) || 0);
+  const pct = Math.max(0, Number(commissionPct) || 0);
+  return round2((base * pct) / 100);
 }

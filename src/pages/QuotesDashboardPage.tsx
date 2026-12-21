@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Copy, ExternalLink, Plus, Search, Trash2, CopyCheck, Edit3 } from 'lucide-react';
+import {
+  Copy,
+  ExternalLink,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  CopyCheck,
+  Edit3,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatMoney, QUOTE_STATUS_META, SALE_MODE_META } from '../lib/format';
+import { useAuth } from '../context/AuthContext';
 import type { PaginatedResponse, Quote, QuoteStatus } from '../types';
 
 interface QuotesResponse extends PaginatedResponse<Quote> {
@@ -11,6 +21,9 @@ interface QuotesResponse extends PaginatedResponse<Quote> {
 
 export function QuotesDashboardPage() {
   const navigate = useNavigate();
+  const { isPrivileged } = useAuth();
+  const [syncingQuoteId, setSyncingQuoteId] = useState<number | null>(null);
+  const [dolibarrError, setDolibarrError] = useState('');
   const [data, setData] = useState<QuotesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -50,7 +63,7 @@ export function QuotesDashboardPage() {
 
   const handleClone = async (id: number) => {
     const refreshPrices = window.confirm(
-      '¿Querés recalcular los precios con la lista vigente? (Aceptar = precios actuales, Cancelar = mantener precios originales)'
+      '¿Querés recalcular los precios con la lista vigente? (Aceptar = precios actuales, Cancelar = mantener precios originales)',
     );
     const cloned = await api.post<Quote>(`/api/quotes/${id}/clone`, { refreshPrices });
     navigate(`/quotes/${cloned.id}`);
@@ -89,12 +102,15 @@ export function QuotesDashboardPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(['DRAFT', 'SENT', 'APPROVED', 'REJECTED'] as QuoteStatus[]).map(st => {
+        {(['DRAFT', 'SENT', 'APPROVED', 'REJECTED'] as QuoteStatus[]).map((st) => {
           const meta = QUOTE_STATUS_META[st];
           return (
             <button
               key={st}
-              onClick={() => { setStatus(status === st ? '' : st); setPage(1); }}
+              onClick={() => {
+                setStatus(status === st ? '' : st);
+                setPage(1);
+              }}
               className={`rounded-xl border bg-white p-4 text-left transition hover:shadow-sm ${
                 status === st ? 'border-[#00a3e0] ring-2 ring-[#00a3e0]/20' : 'border-slate-200'
               }`}
@@ -113,14 +129,20 @@ export function QuotesDashboardPage() {
           <input
             type="text"
             value={q}
-            onChange={e => { setQ(e.target.value); setPage(1); }}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Buscar por número, proyecto o cliente..."
             className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm outline-none focus:border-[#00a3e0]"
           />
         </div>
         <select
           value={modalidad}
-          onChange={e => { setModalidad(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setModalidad(e.target.value);
+            setPage(1);
+          }}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#00a3e0]"
         >
           <option value="">Todas las modalidades</option>
@@ -129,7 +151,10 @@ export function QuotesDashboardPage() {
         </select>
         <select
           value={currency}
-          onChange={e => { setCurrency(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setCurrency(e.target.value);
+            setPage(1);
+          }}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#00a3e0]"
         >
           <option value="">Todas las monedas</option>
@@ -137,6 +162,12 @@ export function QuotesDashboardPage() {
           <option value="ARS">ARS</option>
         </select>
       </div>
+
+      {dolibarrError && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+          {dolibarrError}
+        </div>
+      )}
 
       {/* Tabla */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -169,12 +200,19 @@ export function QuotesDashboardPage() {
                 </tr>
               )}
               {!loading &&
-                data?.items.map(qt => {
+                data?.items.map((qt) => {
                   const modMeta = SALE_MODE_META[qt.modalidad];
                   return (
                     <tr key={qt.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 font-semibold text-[#112240]">
-                        <div>{qt.numero}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{qt.numero}</span>
+                          {qt.dolibarrId && (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              Dolibarr #{qt.dolibarrId}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] font-normal text-slate-400">v{qt.version}</div>
                       </td>
                       <td className="px-4 py-3">
@@ -182,21 +220,24 @@ export function QuotesDashboardPage() {
                           {qt.projectName || 'Sin título'}
                         </div>
                         <div className="text-xs text-slate-500">
-                          {qt.client?.nombre || 'Sin cliente asignado'} • {qt._count?.items ?? 0} ítems
+                          {qt.client?.nombre || 'Sin cliente asignado'} • {qt._count?.items ?? 0}{' '}
+                          ítems
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${modMeta.badgeClass}`}>
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${modMeta.badgeClass}`}
+                        >
                           {modMeta.label}
                         </span>
                       </td>
                       <td className="px-4 py-3">
                         <select
                           value={qt.status}
-                          onChange={e => handleStatusChange(qt.id, e.target.value as QuoteStatus)}
+                          onChange={(e) => handleStatusChange(qt.id, e.target.value as QuoteStatus)}
                           className={`rounded-full border px-2.5 py-1 text-xs font-semibold outline-none ${QUOTE_STATUS_META[qt.status].badgeClass}`}
                         >
-                          {(Object.keys(QUOTE_STATUS_META) as QuoteStatus[]).map(st => (
+                          {(Object.keys(QUOTE_STATUS_META) as QuoteStatus[]).map((st) => (
                             <option key={st} value={st}>
                               {QUOTE_STATUS_META[st].label}
                             </option>
@@ -211,6 +252,34 @@ export function QuotesDashboardPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          {isPrivileged && qt.clientId && (
+                            <button
+                              type="button"
+                              disabled={syncingQuoteId === qt.id}
+                              onClick={async () => {
+                                setSyncingQuoteId(qt.id);
+                                setDolibarrError('');
+                                try {
+                                  await api.post(`/api/dolibarr/quotes/${qt.id}/push`, {});
+                                  await loadQuotes();
+                                } catch (err) {
+                                  setDolibarrError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Error enviando a Dolibarr',
+                                  );
+                                } finally {
+                                  setSyncingQuoteId(null);
+                                }
+                              }}
+                              title={qt.dolibarrId ? 'Actualizar en Dolibarr' : 'Enviar a Dolibarr'}
+                              className="rounded-lg p-1.5 text-slate-600 hover:bg-sky-50 hover:text-[#29A8DC] disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`h-4 w-4 ${syncingQuoteId === qt.id ? 'animate-spin' : ''}`}
+                              />
+                            </button>
+                          )}
                           <Link
                             to={`/quotes/${qt.id}`}
                             title="Editar"
@@ -260,14 +329,14 @@ export function QuotesDashboardPage() {
             <div className="flex gap-2">
               <button
                 disabled={page <= 1}
-                onClick={() => setPage(p => p - 1)}
+                onClick={() => setPage((p) => p - 1)}
                 className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
               >
                 Anterior
               </button>
               <button
                 disabled={page >= data.totalPages}
-                onClick={() => setPage(p => p + 1)}
+                onClick={() => setPage((p) => p + 1)}
                 className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
               >
                 Siguiente

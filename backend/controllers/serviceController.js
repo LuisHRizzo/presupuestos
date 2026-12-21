@@ -28,13 +28,15 @@ const serviceUpdateSchema = z.object({
   activo: z.boolean().optional(),
 });
 
-const kitItemInputSchema = z.object({
-  productId: z.coerce.number().int().positive().nullable().optional(),
-  serviceId: z.coerce.number().int().positive().nullable().optional(),
-  cantidad: z.coerce.number().int().min(1).default(1),
-}).refine(v => Boolean(v.productId) !== Boolean(v.serviceId), {
-  message: 'Cada ítem del kit debe referenciar exactamente un producto o un servicio.',
-});
+const kitItemInputSchema = z
+  .object({
+    productId: z.coerce.number().int().positive().nullable().optional(),
+    serviceId: z.coerce.number().int().positive().nullable().optional(),
+    cantidad: z.coerce.number().int().min(1).default(1),
+  })
+  .refine((v) => Boolean(v.productId) !== Boolean(v.serviceId), {
+    message: 'Cada ítem del kit debe referenciar exactamente un producto o un servicio.',
+  });
 
 const kitCreateSchema = z.object({
   nombre: z.string().trim().min(1, 'El nombre del kit es requerido'),
@@ -61,9 +63,13 @@ function formatKitForRole(kit, role, refPct, staleDays = 60) {
   let totalReferenciaUsd = 0;
   let totalCostoUsd = 0;
 
-  const items = kit.items.map(item => {
-    const product = item.product ? sanitizeProductForRole(item.product, role, refPct, staleDays) : null;
-    const service = item.service ? sanitizeServiceForRole(item.service, role, refPct, staleDays) : null;
+  const items = kit.items.map((item) => {
+    const product = item.product
+      ? sanitizeProductForRole(item.product, role, refPct, staleDays)
+      : null;
+    const service = item.service
+      ? sanitizeServiceForRole(item.service, role, refPct, staleDays)
+      : null;
     const qty = item.cantidad || 1;
 
     if (product) {
@@ -108,7 +114,7 @@ export async function listServices(req, res) {
       }),
     ]);
 
-    res.json(services.map(s => sanitizeServiceForRole(s, req.user.role, refPct, staleDays)));
+    res.json(services.map((s) => sanitizeServiceForRole(s, req.user.role, refPct, staleDays)));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -139,7 +145,9 @@ export async function createService(req, res) {
     res.status(201).json(sanitizeServiceForRole(service, req.user.role, refPct, staleDays));
   } catch (error) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: `Ya existe un servicio con código "${req.body.codigo}"` });
+      return res
+        .status(409)
+        .json({ error: `Ya existe un servicio con código "${req.body.codigo}"` });
     }
     res.status(500).json({ error: error.message });
   }
@@ -217,7 +225,7 @@ export async function listKits(req, res) {
       }),
     ]);
 
-    res.json(kits.map(kit => formatKitForRole(kit, req.user.role, refPct, staleDays)));
+    res.json(kits.map((kit) => formatKitForRole(kit, req.user.role, refPct, staleDays)));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -236,7 +244,7 @@ export async function createKit(req, res) {
         nombre,
         descripcion: descripcion ?? null,
         items: {
-          create: items.map(item => ({
+          create: items.map((item) => ({
             cantidad: item.cantidad || 1,
             productId: item.productId || null,
             serviceId: item.serviceId || null,
@@ -270,8 +278,8 @@ export async function updateKit(req, res) {
 
     const kit = await prisma.$transaction(async (tx) => {
       if (items !== undefined) {
-        const productIds = items.map(i => i.productId).filter(Boolean);
-        const serviceIds = items.map(i => i.serviceId).filter(Boolean);
+        const productIds = items.map((i) => i.productId).filter(Boolean);
+        const serviceIds = items.map((i) => i.serviceId).filter(Boolean);
 
         if (productIds.length > 0) {
           const foundProducts = await tx.product.count({ where: { id: { in: productIds } } });
@@ -298,7 +306,7 @@ export async function updateKit(req, res) {
           ...(items !== undefined
             ? {
                 items: {
-                  create: items.map(item => ({
+                  create: items.map((item) => ({
                     cantidad: item.cantidad || 1,
                     productId: item.productId || null,
                     serviceId: item.serviceId || null,
@@ -315,8 +323,10 @@ export async function updateKit(req, res) {
     res.json(formatKitForRole(kit, req.user.role, refPct, staleDays));
   } catch (error) {
     if (error.code === 'P2025') return res.status(404).json({ error: 'Kit no encontrado.' });
-    if (error.code === 'P2002') return res.status(409).json({ error: 'Ya existe un kit con ese nombre.' });
-    if (error.message?.includes('no existen')) return res.status(400).json({ error: error.message });
+    if (error.code === 'P2002')
+      return res.status(409).json({ error: 'Ya existe un kit con ese nombre.' });
+    if (error.message?.includes('no existen'))
+      return res.status(400).json({ error: error.message });
     res.status(500).json({ error: error.message });
   }
 }
@@ -342,13 +352,62 @@ export async function deleteKit(req, res) {
 // ─────────────────────────────────────────────
 export async function seedServices(req, res) {
   const serviciosDefault = [
-    { codigo: 'SRV-SOP-5H',   descripcion: 'Pack Soporte Básico 5 horas',        tipo: 'HORAS_SOPORTE',       costoBaseUsd: 0, iva: 21, unidad: 'pack'          },
-    { codigo: 'SRV-SOP-20H',  descripcion: 'Pack Soporte Avanzado 20 horas',     tipo: 'HORAS_SOPORTE',       costoBaseUsd: 0, iva: 21, unidad: 'pack'          },
-    { codigo: 'SRV-ING-H',    descripcion: 'Hora de Ingeniería y Desarrollo',    tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'hora'          },
-    { codigo: 'SRV-INST-JOR', descripcion: 'Jornada de Instalación (8hs)',       tipo: 'JORNADA_INSTALACION', costoBaseUsd: 0, iva: 21, unidad: 'jornada'       },
-    { codigo: 'SRV-INST-MED', descripcion: 'Media Jornada de Instalación (4hs)', tipo: 'JORNADA_INSTALACION', costoBaseUsd: 0, iva: 21, unidad: 'media jornada' },
-    { codigo: 'SRV-PUESTA',   descripcion: 'Puesta en Marcha y Configuración',   tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'servicio'      },
-    { codigo: 'SRV-CAP-H',    descripcion: 'Hora de Capacitación al Usuario',    tipo: 'INGENIERIA',          costoBaseUsd: 0, iva: 21, unidad: 'hora'          },
+    {
+      codigo: 'SRV-SOP-5H',
+      descripcion: 'Pack Soporte Básico 5 horas',
+      tipo: 'HORAS_SOPORTE',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'pack',
+    },
+    {
+      codigo: 'SRV-SOP-20H',
+      descripcion: 'Pack Soporte Avanzado 20 horas',
+      tipo: 'HORAS_SOPORTE',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'pack',
+    },
+    {
+      codigo: 'SRV-ING-H',
+      descripcion: 'Hora de Ingeniería y Desarrollo',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'hora',
+    },
+    {
+      codigo: 'SRV-INST-JOR',
+      descripcion: 'Jornada de Instalación (8hs)',
+      tipo: 'JORNADA_INSTALACION',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'jornada',
+    },
+    {
+      codigo: 'SRV-INST-MED',
+      descripcion: 'Media Jornada de Instalación (4hs)',
+      tipo: 'JORNADA_INSTALACION',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'media jornada',
+    },
+    {
+      codigo: 'SRV-PUESTA',
+      descripcion: 'Puesta en Marcha y Configuración',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'servicio',
+    },
+    {
+      codigo: 'SRV-CAP-H',
+      descripcion: 'Hora de Capacitación al Usuario',
+      tipo: 'INGENIERIA',
+      costoBaseUsd: 0,
+      iva: 21,
+      unidad: 'hora',
+    },
   ];
 
   const results = { creados: 0, existentes: 0 };

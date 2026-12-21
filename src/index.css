@@ -1,21 +1,28 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 :root {
-  --iotek-cian: #29A8DC;
-  --iotek-azul: #0C3A5E;
-  --iotek-tinta: #071A2B;
-  --iotek-claro: #F3F6F8;
-  --iotek-acero: #5F717E;
+  --iotek-cian: #29a8dc;
+  --iotek-azul: #0c3a5e;
+  --iotek-tinta: #071a2b;
+  --iotek-claro: #f3f6f8;
+  --iotek-acero: #5f717e;
 }
 
 @layer base {
   body {
-    font-family: 'Inter Tight', system-ui, -apple-system, sans-serif;
+    font-family:
+      'Inter Tight',
+      system-ui,
+      -apple-system,
+      sans-serif;
     background-color: var(--iotek-claro);
     color: var(--iotek-tinta);
   }
 
-  h1, h2, h3, .font-display {
+  h1,
+  h2,
+  h3,
+  .font-display {
     font-family: 'Archivo', 'Inter Tight', sans-serif;
   }
 
@@ -35,7 +42,7 @@
   }
   body {
     background: #ffffff !important;
-    color: #071A2B !important;
+    color: #071a2b !important;
   }
   .page-break {
     break-after: page;

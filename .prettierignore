@@ -1,0 +1,13 @@
+dist
+node_modules
+backend/node_modules
+package-lock.json
+backend/package-lock.json
+.agent-guidelines
+.agents
+.claude
+.cursor
+.github
+AGENTS.md
+datos
+tsconfig.tsbuildinfo

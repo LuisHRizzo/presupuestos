@@ -64,9 +64,7 @@ export function SecurityConfirmModal({
         <p className="mt-3 text-xs text-slate-600">{description}</p>
 
         {error && (
-          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">

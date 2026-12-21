@@ -7,10 +7,16 @@ const ROLES = ['ADMIN', 'PM', 'INSTALADOR'];
 
 const createUserSchema = z.object({
   nombre: z.string().trim().min(2, 'El nombre es requerido'),
-  email: z.string().trim().email('Email inválido').transform(v => v.toLowerCase()),
+  email: z
+    .string()
+    .trim()
+    .email('Email inválido')
+    .transform((v) => v.toLowerCase()),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
   role: z.enum(ROLES).default('INSTALADOR'),
   defaultMarkupPct: z.coerce.number().min(0).max(300).default(0),
+  commissionPct: z.coerce.number().min(0).max(100).default(0),
+  commissionOnAllProjects: z.boolean().default(false),
 });
 
 const updateUserSchema = z.object({
@@ -18,6 +24,8 @@ const updateUserSchema = z.object({
   role: z.enum(ROLES).optional(),
   activo: z.boolean().optional(),
   defaultMarkupPct: z.coerce.number().min(0).max(300).optional(),
+  commissionPct: z.coerce.number().min(0).max(100).optional(),
+  commissionOnAllProjects: z.boolean().optional(),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres').optional(),
 });
 
@@ -27,6 +35,8 @@ const userSelect = {
   email: true,
   role: true,
   defaultMarkupPct: true,
+  commissionPct: true,
+  commissionOnAllProjects: true,
   activo: true,
   createdAt: true,
   updatedAt: true,
@@ -53,7 +63,15 @@ export async function createUser(req, res) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
     }
 
-    const { nombre, email, password, role, defaultMarkupPct } = parsed.data;
+    const {
+      nombre,
+      email,
+      password,
+      role,
+      defaultMarkupPct,
+      commissionPct,
+      commissionOnAllProjects,
+    } = parsed.data;
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -68,6 +86,8 @@ export async function createUser(req, res) {
         password: hash,
         role,
         defaultMarkupPct,
+        commissionPct,
+        commissionOnAllProjects,
       },
       select: userSelect,
     });
@@ -139,7 +159,14 @@ export async function updateUser(req, res) {
       entityId: updated.id,
       entityLabel: updated.email,
       summary: `${req.user.nombre} actualizó al usuario ${updated.nombre}`,
-      changes: diffFields(target, updated, ['nombre', 'role', 'activo', 'defaultMarkupPct']),
+      changes: diffFields(target, updated, [
+        'nombre',
+        'role',
+        'activo',
+        'defaultMarkupPct',
+        'commissionPct',
+        'commissionOnAllProjects',
+      ]),
     });
 
     res.json(updated);

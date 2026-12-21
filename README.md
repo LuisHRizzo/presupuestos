@@ -67,8 +67,8 @@ docker compose exec backend sh -c "cp /app/data/prod.db /tmp/backup.db && cat /t
 
 ## 🔑 Variables de entorno
 
-| Variable | Descripción | Requerida |
-|---|---|---|
+| Variable         | Descripción                                               | Requerida                  |
+| ---------------- | --------------------------------------------------------- | -------------------------- |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para generar propuestas con IA) | No (usa fallback sin ella) |
 
 ---
@@ -89,7 +89,7 @@ npm run dev
 ```
 
 Frontend: http://localhost:3000  
-Backend:  http://localhost:3001
+Backend: http://localhost:3001
 
 ---
 
@@ -129,9 +129,9 @@ conversor/
 
 ## 📦 Proveedores soportados para importación de Excel
 
-| Proveedor | Detección automática |
-|---|---|
-| BigDipper | Columna `Código` |
+| Proveedor | Detección automática              |
+| --------- | --------------------------------- |
+| BigDipper | Columna `Código`                  |
 | Hikvision | Columna `Part Number` o `Part No` |
-| Acubox | Columna `SKU` |
-| Genérico | Cualquier tabla con 3+ columnas |
+| Acubox    | Columna `SKU`                     |
+| Genérico  | Cualquier tabla con 3+ columnas   |

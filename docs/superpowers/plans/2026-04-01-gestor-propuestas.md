@@ -13,11 +13,13 @@
 ## Estructura de Archivos
 
 ### Backend
+
 - `backend/server.js` - Agregar endpoints
 - `backend/controllers/proposalController.js` - Nuevo: lógica de propuestas
 - `backend/services/geminiService.js` - Nuevo: integración Gemini API
 
 ### Frontend
+
 - `index.html` - Agregar UI markup, servicios, wizard
 - `src/main.js` - Integrar nuevo módulo
 - `src/modules/proposalManager.js` - Nuevo: gestión del wizard
@@ -30,12 +32,14 @@
 ### Task 1: Markup Global en Presupuesto
 
 **Files:**
+
 - Modify: `src/modules/quoteManager.js`
 - Modify: `index.html`
 
 - [ ] **Step 1: Agregar input markup en UI**
 
 En la sección de presupuesto, después de los totales agregar:
+
 ```html
 <div class="markup-input">
   <label for="markup-percent">Markup (%): </label>
@@ -46,12 +50,13 @@ En la sección de presupuesto, después de los totales agregar:
 - [ ] **Step 2: Modificar quoteManager para calcular markup**
 
 En `quoteManager.js`:
+
 ```javascript
 let markupPercent = 0;
 
 export function initQuoteManager() {
   // Existing code...
-  
+
   // Add markup listener
   const markupInput = document.getElementById('markup-percent');
   markupInput.addEventListener('input', (e) => {
@@ -63,14 +68,14 @@ export function initQuoteManager() {
 // Modify renderQuoteItems to apply markup
 function renderQuoteItems() {
   // Existing code...
-  
+
   quoteItems.forEach((item, index) => {
     const precioConMarkup = item.precioUnit * (1 + markupPercent / 100);
     const ivaAmount = precioConMarkup * IVA_RATE;
     const subtotal = (precioConMarkup + ivaAmount) * item.quantity;
     // ... render row with markup prices
   });
-  
+
   updateTotals();
 }
 ```
@@ -86,12 +91,14 @@ function renderQuoteItems() {
 ### Task 2: Items Adicionales (Servicios)
 
 **Files:**
+
 - Modify: `index.html`
 - Modify: `src/modules/quoteManager.js`
 
 - [ ] **Step 1: Agregar UI para servicios**
 
 En la sección de búsqueda de productos:
+
 ```html
 <div class="service-input">
   <h4>Agregar Servicio</h4>
@@ -113,7 +120,7 @@ quoteItems.push({
   quantity: 1,
   precioUnit: product.precioPartner || 0,
   ivaAmount: (product.precioPartner || 0) * IVA_RATE,
-  isService: false
+  isService: false,
 });
 
 // Nueva función para agregar servicios
@@ -121,12 +128,12 @@ function addService() {
   const desc = document.getElementById('service-desc').value.trim();
   const price = parseFloat(document.getElementById('service-price').value) || 0;
   const qty = parseInt(document.getElementById('service-qty').value) || 1;
-  
+
   if (!desc || price <= 0) {
     showToast('Ingrese descripción y precio válido', 'warning');
     return;
   }
-  
+
   quoteItems.push({
     id: Date.now(),
     codigo: 'SERVICIO',
@@ -135,14 +142,14 @@ function addService() {
     quantity: qty,
     precioUnit: price,
     ivaAmount: price * IVA_RATE,
-    isService: true
+    isService: true,
   });
-  
+
   // Limpiar inputs
   document.getElementById('service-desc').value = '';
   document.getElementById('service-price').value = '';
   document.getElementById('service-qty').value = '1';
-  
+
   renderQuoteItems();
 }
 ```
@@ -150,10 +157,9 @@ function addService() {
 - [ ] **Step 3: Diferenciar servicios en la tabla**
 
 En renderQuoteItems, marcar servicios differently:
+
 ```javascript
-<tr class="${item.isService ? 'service-row' : ''}">
-  ...
-</tr>
+<tr class="${item.isService ? 'service-row' : ''}">...</tr>
 ```
 
 ---
@@ -161,6 +167,7 @@ En renderQuoteItems, marcar servicios differently:
 ### Task 3: Wizard de Propuestas
 
 **Files:**
+
 - Modify: `index.html`
 - Create: `src/modules/wizardManager.js`
 
@@ -176,7 +183,7 @@ En renderQuoteItems, marcar servicios differently:
     <div class="wizard-step" data-step="4">4. Solución</div>
     <div class="wizard-step" data-step="5">5. Revisión</div>
   </div>
-  
+
   <div class="wizard-content">
     <!-- Step 1: Datos del proyecto -->
     <div class="wizard-panel" data-step="1">
@@ -184,25 +191,25 @@ En renderQuoteItems, marcar servicios differently:
       <input type="text" id="project-name" placeholder="Nombre del proyecto" />
       <textarea id="project-desc" placeholder="Descripción breve del proyecto"></textarea>
     </div>
-    
+
     <!-- Step 2: Alcances -->
     <div class="wizard-panel" data-step="2">
       <h3>Alcances del Proyecto</h3>
       <textarea id="project-scope" placeholder="¿Qué incluye el proyecto?"></textarea>
     </div>
-    
+
     <!-- Step 3: Fuera de alcances -->
     <div class="wizard-panel" data-step="3">
       <h3>Fuera de Alcances</h3>
       <textarea id="project-out-of-scope" placeholder="¿Qué NO incluye el proyecto?"></textarea>
     </div>
-    
+
     <!-- Step 4: Solución -->
     <div class="wizard-panel" data-step="4">
       <h3>Solución Técnica</h3>
       <textarea id="project-solution" placeholder="Describe la solución propuesta"></textarea>
     </div>
-    
+
     <!-- Step 5: Revisión -->
     <div class="wizard-panel" data-step="5">
       <h3>Revisión de Totales</h3>
@@ -213,7 +220,7 @@ En renderQuoteItems, marcar servicios differently:
       </label>
     </div>
   </div>
-  
+
   <div class="wizard-nav">
     <button id="btn-wizard-prev" class="btn btn-ghost" disabled>Atrás</button>
     <button id="btn-wizard-next" class="btn btn-primary">Siguiente</button>
@@ -242,7 +249,7 @@ function nextStep() {
     currentStep++;
     updateWizard();
   }
-  
+
   if (currentStep === 5) {
     showReviewTotals();
   }
@@ -257,15 +264,15 @@ function prevStep() {
 
 function updateWizard() {
   // Update step indicators
-  document.querySelectorAll('.wizard-step').forEach(step => {
+  document.querySelectorAll('.wizard-step').forEach((step) => {
     step.classList.toggle('active', parseInt(step.dataset.step) === currentStep);
   });
-  
+
   // Show/hide panels
-  document.querySelectorAll('.wizard-panel').forEach(panel => {
+  document.querySelectorAll('.wizard-panel').forEach((panel) => {
     panel.classList.toggle('hidden', parseInt(panel.dataset.step) !== currentStep);
   });
-  
+
   // Update buttons
   document.getElementById('btn-wizard-prev').disabled = currentStep === 1;
   document.getElementById('btn-wizard-next').classList.toggle('hidden', currentStep === 5);
@@ -277,7 +284,7 @@ function showReviewTotals() {
   const subtotal = document.getElementById('total-subtotal').textContent;
   const iva = document.getElementById('total-iva').textContent;
   const total = document.getElementById('total-general').textContent;
-  
+
   document.getElementById('review-totals').innerHTML = `
     <p><strong>Subtotal:</strong> ${subtotal}</p>
     <p><strong>IVA:</strong> ${iva}</p>
@@ -291,12 +298,12 @@ async function generateProposal() {
     showToast('Debe confirmar que los totales son correctos', 'warning');
     return;
   }
-  
+
   // Collect all data
   const proposalData = {
     project: {
       name: document.getElementById('project-name').value,
-      description: document.getElementById('project-desc').value
+      description: document.getElementById('project-desc').value,
     },
     scope: document.getElementById('project-scope').value,
     outOfScope: document.getElementById('project-out-of-scope').value,
@@ -305,29 +312,29 @@ async function generateProposal() {
     totals: {
       subtotal: document.getElementById('total-subtotal').textContent,
       iva: document.getElementById('total-iva').textContent,
-      total: document.getElementById('total-general').textContent
-    }
+      total: document.getElementById('total-general').textContent,
+    },
   };
-  
+
   // Call backend API
   showToast('Generando propuesta...', 'info');
-  
+
   try {
     const response = await fetch('http://localhost:3001/api/proposal/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(proposalData)
+      body: JSON.stringify(proposalData),
     });
-    
+
     const result = await response.blob();
-    
+
     // Download PDF
     const url = URL.createObjectURL(result);
     const a = document.createElement('a');
     a.href = url;
     a.download = `propuesta-${Date.now()}.pdf`;
     a.click();
-    
+
     showToast('Propuesta generada exitosamente', 'success');
   } catch (err) {
     showToast('Error al generar propuesta: ' + err.message, 'error');
@@ -349,6 +356,7 @@ initWizardManager();
 ### Task 4: Backend - Gemini Service
 
 **Files:**
+
 - Create: `backend/services/geminiService.js`
 - Modify: `backend/server.js`
 
@@ -363,11 +371,14 @@ const genAI = new GoogleGenerativeAI(API_KEY);
 
 export async function generateProposalContent(data) {
   const { project, scope, outOfScope, solution, items, totals } = data;
-  
-  const itemsList = items.map(item => 
-    `- ${item.descripcion} (${item.quantity}x): $${((item.precioUnit + item.ivaAmount) * item.quantity).toFixed(2)}`
-  ).join('\n');
-  
+
+  const itemsList = items
+    .map(
+      (item) =>
+        `- ${item.descripcion} (${item.quantity}x): $${((item.precioUnit + item.ivaAmount) * item.quantity).toFixed(2)}`,
+    )
+    .join('\n');
+
   const prompt = `
 Eres un asistente comercial especializado en generar propuestas técnicas profesionales.
 
@@ -404,10 +415,10 @@ Usa un tono profesional y orientado a ventas.
 `;
 
   const model = genAI.getModel('gemini-pro');
-  
+
   const result = await model.generateContent(prompt);
   const response = await result.response;
-  
+
   return response.text();
 }
 ```
@@ -427,17 +438,28 @@ import { generateProposalPDF } from './services/proposalPdfService.js';
 app.post('/api/proposal/generate', async (req, res) => {
   try {
     const { project, scope, outOfScope, solution, items, totals } = req.body;
-    
+
     // Generate AI content
     const aiContent = await generateProposalContent({
-      project, scope, outOfScope, solution, items, totals
+      project,
+      scope,
+      outOfScope,
+      solution,
+      items,
+      totals,
     });
-    
+
     // Generate PDF with AI content
     const pdfBlob = generateProposalPDF({
-      project, scope, outOfScope, solution, items, totals, aiContent
+      project,
+      scope,
+      outOfScope,
+      solution,
+      items,
+      totals,
+      aiContent,
     });
-    
+
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename=propuesta.pdf');
     res.send(pdfBlob);
@@ -452,6 +474,7 @@ app.post('/api/proposal/generate', async (req, res) => {
 ### Task 5: PDF Propuesta Enriquecido
 
 **Files:**
+
 - Create: `backend/services/proposalPdfService.js`
 
 - [ ] **Step 1: Crear proposalPdfService.js**
@@ -465,44 +488,44 @@ export function generateProposalPDF(data) {
   const { project, scope, outOfScope, solution, items, totals, aiContent } = data;
   const today = new Date().toLocaleDateString('es-AR');
   const proposalNumber = `PROP-${Date.now().toString().slice(-6)}`;
-  
+
   const doc = new jsPDF();
-  
+
   // Header
   doc.setFontSize(20);
   doc.text('PROPUESTA COMERCIAL', 105, 20, { align: 'center' });
-  
+
   doc.setFontSize(12);
   doc.text(`N°: ${proposalNumber}`, 105, 28, { align: 'center' });
   doc.text(`Fecha: ${today}`, 105, 34, { align: 'center' });
-  
+
   // Project info
   doc.setFontSize(14);
   doc.text(`Proyecto: ${project.name || 'Sin nombre'}`, 14, 50);
   doc.setFontSize(10);
   doc.text(project.description || '', 14, 58);
-  
+
   // Items table
   doc.setFontSize(12);
   doc.text('Detalle del Presupuesto:', 14, 75);
-  
-  const tableData = items.map(item => [
+
+  const tableData = items.map((item) => [
     item.codigo,
     item.descripcion.substring(0, 35),
     item.quantity,
     `$${item.precioUnit.toFixed(2)}`,
     `$${item.ivaAmount.toFixed(2)}`,
-    `$${((item.precioUnit + item.ivaAmount) * item.quantity).toFixed(2)}`
+    `$${((item.precioUnit + item.ivaAmount) * item.quantity).toFixed(2)}`,
   ]);
-  
+
   autoTable(doc, {
     startY: 80,
     head: [['Código', 'Descripción', 'Cant', 'Precio', 'IVA', 'Total']],
     body: tableData,
     theme: 'striped',
-    headStyles: { fillColor: [99, 102, 241] }
+    headStyles: { fillColor: [99, 102, 241] },
   });
-  
+
   // Totals
   const finalY = doc.lastAutoTable.finalY + 10;
   doc.setFontSize(11);
@@ -510,55 +533,55 @@ export function generateProposalPDF(data) {
   doc.text(`IVA: ${totals.iva}`, 140, finalY + 6);
   doc.setFontSize(14);
   doc.text(`TOTAL: ${totals.total}`, 140, finalY + 14);
-  
+
   // AI Content section
   let contentY = finalY + 30;
-  
+
   if (scope) {
     doc.setFontSize(12);
     doc.text('Alcances:', 14, contentY);
     doc.setFontSize(10);
     const scopeLines = doc.splitTextToSize(scope, 180);
     doc.text(scopeLines, 14, contentY + 8);
-    contentY += 8 + (scopeLines.length * 5);
+    contentY += 8 + scopeLines.length * 5;
   }
-  
+
   if (outOfScope) {
     doc.setFontSize(12);
     doc.text('Fuera de Alcances:', 14, contentY);
     doc.setFontSize(10);
     const outLines = doc.splitTextToSize(outOfScope, 180);
     doc.text(outLines, 14, contentY + 8);
-    contentY += 8 + (outLines.length * 5);
+    contentY += 8 + outLines.length * 5;
   }
-  
+
   if (solution) {
     doc.setFontSize(12);
     doc.text('Solución Propuesta:', 14, contentY);
     doc.setFontSize(10);
     const solLines = doc.splitTextToSize(solution, 180);
     doc.text(solLines, 14, contentY + 8);
-    contentY += 8 + (solLines.length * 5);
+    contentY += 8 + solLines.length * 5;
   }
-  
+
   // AI Generated content
   if (aiContent) {
     if (contentY > 200) {
       doc.addPage();
       contentY = 20;
     }
-    
+
     doc.setFontSize(12);
     doc.text('Propuesta Técnica:', 14, contentY);
     doc.setFontSize(9);
     const aiLines = doc.splitTextToSize(aiContent, 180);
     doc.text(aiLines, 14, contentY + 8);
   }
-  
+
   // Footer
   doc.setFontSize(8);
   doc.text('Propuesta válida por 30 días', 105, 280, { align: 'center' });
-  
+
   return doc.output('blob');
 }
 ```

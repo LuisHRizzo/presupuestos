@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, FolderKanban, Sparkles, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatMoney } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 import type {
   Client,
@@ -13,6 +12,7 @@ import type {
   Quote,
   Role,
 } from '../../types';
+import { LaunchProjectStep1 } from './LaunchProjectStep1';
 
 interface Props {
   open: boolean;
@@ -44,7 +44,6 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
   const [error, setError] = useState('');
   const [launching, setLaunching] = useState(false);
 
-  // Paso 1
   const [quoteId, setQuoteId] = useState<number | ''>('');
   const [clientId, setClientId] = useState<number | ''>('');
   const [name, setName] = useState('');
@@ -52,12 +51,9 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
   const [poNumber, setPoNumber] = useState('');
   const [poDate, setPoDate] = useState('');
 
-  // Paso 2
   const [templateKey, setTemplateKey] = useState<GanttTemplateKey | 'NONE'>('CCTV_ESTANDAR');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [pmId, setPmId] = useState<number | ''>('');
-
-  // Paso 3
   const [iibbRate, setIibbRate] = useState('3.5');
 
   useEffect(() => {
@@ -79,7 +75,9 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
       setHasPO(Boolean(initialOpportunity.hasPurchaseOrder));
       setPoNumber(initialOpportunity.purchaseOrderNumber || '');
       setPoDate(
-        initialOpportunity.purchaseOrderDate ? initialOpportunity.purchaseOrderDate.slice(0, 10) : '',
+        initialOpportunity.purchaseOrderDate
+          ? initialOpportunity.purchaseOrderDate.slice(0, 10)
+          : '',
       );
     } else {
       setQuoteId('');
@@ -188,113 +186,30 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
         </div>
 
         {error && (
-          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
         )}
 
-        {/* Paso 1: Datos base */}
         {step === 1 && (
-          <div className="mt-4 space-y-3">
-            <h3 className="text-sm font-bold text-[#112240]">1. Datos del Proyecto y OC</h3>
-
-            {!initialOpportunity && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Importar desde Presupuesto Aprobado (opcional)
-                </label>
-                <select
-                  value={quoteId}
-                  onChange={(e) => handleSelectQuote(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="">Crear sin presupuesto vinculado...</option>
-                  {quotes.map((qt) => (
-                    <option key={qt.id} value={qt.id}>
-                      {qt.numero} — {qt.projectName || qt.client?.nombre} (
-                      {formatMoney(qt.total, qt.currency)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">Cliente *</label>
-              <select
-                disabled={Boolean(initialOpportunity)}
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50"
-              >
-                <option value="">Seleccionar cliente...</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Nombre del Proyecto *
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ej: CCTV + Control de Accesos Planta Sur"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-
-            {initialOpportunity && (
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <label className="flex items-center gap-2 text-xs font-semibold text-[#112240]">
-                  <input
-                    type="checkbox"
-                    checked={hasPO}
-                    onChange={(e) => setHasPO(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300"
-                  />
-                  Tiene Orden de Compra (OC) recibida
-                </label>
-                {hasPO && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={poNumber}
-                      onChange={(e) => setPoNumber(e.target.value)}
-                      placeholder="N° Orden de Compra"
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
-                    />
-                    <input
-                      type="date"
-                      value={poDate}
-                      onChange={(e) => setPoDate(e.target.value)}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                disabled={!clientId || !name.trim()}
-                onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#29A8DC] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2295c4] disabled:opacity-40"
-              >
-                Siguiente
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          <LaunchProjectStep1
+            initialOpportunity={initialOpportunity}
+            quotes={quotes}
+            clients={clients}
+            quoteId={quoteId}
+            clientId={clientId}
+            name={name}
+            hasPO={hasPO}
+            poNumber={poNumber}
+            poDate={poDate}
+            onSelectQuote={handleSelectQuote}
+            onChangeClientId={setClientId}
+            onChangeName={setName}
+            onChangeHasPO={setHasPO}
+            onChangePoNumber={setPoNumber}
+            onChangePoDate={setPoDate}
+            onNext={() => setStep(2)}
+          />
         )}
 
-        {/* Paso 2: Cronograma y equipo */}
         {step === 2 && (
           <div className="mt-4 space-y-3">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#112240]">
@@ -372,7 +287,6 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
           </div>
         )}
 
-        {/* Paso 3: Confirmación */}
         {step === 3 && (
           <div className="mt-4 space-y-4">
             <h3 className="text-sm font-bold text-[#112240]">3. Confirmar y crear</h3>
@@ -380,7 +294,8 @@ export function LaunchProjectWizardModal({ open, onClose, initialOpportunity }: 
             <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs text-emerald-900">
               <div className="text-sm font-bold text-[#112240]">{name}</div>
               <div>
-                • Se creará el proyecto con {quoteId ? 'materiales y alcance del presupuesto' : 'estructura base'}.
+                • Se creará el proyecto con{' '}
+                {quoteId ? 'materiales y alcance del presupuesto' : 'estructura base'}.
               </div>
               <div>
                 • Cronograma:{' '}

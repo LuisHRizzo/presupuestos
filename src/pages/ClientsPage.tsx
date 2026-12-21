@@ -1,28 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit3, Plus, Search, Star, Trash2, Users, X } from 'lucide-react';
+import { Edit3, Plus, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Client, Contact, PaginatedResponse } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { ClientContactsModal } from '../components/clients/ClientContactsModal';
+import type { Client, PaginatedResponse } from '../types';
 
 export function ClientsPage() {
+  const { isAdmin } = useAuth();
+  const [syncingClientId, setSyncingClientId] = useState<number | null>(null);
   const [data, setData] = useState<PaginatedResponse<Client> | null>(null);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Partial<Client> | null>(null);
   const [error, setError] = useState('');
-
-  // Modal de contactos
   const [contactsClient, setContactsClient] = useState<Client | null>(null);
-  const [contactForm, setContactForm] = useState<{
-    id?: number;
-    nombre: string;
-    cargo: string;
-    telefono: string;
-    email: string;
-    esPrincipal: boolean;
-  }>({ nombre: '', cargo: '', telefono: '', email: '', esPrincipal: false });
-  const [savingContact, setSavingContact] = useState(false);
-  const [contactError, setContactError] = useState('');
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({
@@ -66,51 +58,6 @@ export function ClientsPage() {
     }
   };
 
-  const refreshContactsClient = async (clientId: number) => {
-    const fresh = await api.get<Client>(`/api/clients/${clientId}`);
-    setContactsClient(fresh);
-    await load();
-  };
-
-  const handleSaveContact = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contactsClient) return;
-    setSavingContact(true);
-    setContactError('');
-    try {
-      const payload = {
-        nombre: contactForm.nombre.trim(),
-        cargo: contactForm.cargo.trim() || null,
-        telefono: contactForm.telefono.trim() || null,
-        email: contactForm.email.trim() || null,
-        esPrincipal: contactForm.esPrincipal,
-      };
-      if (contactForm.id) {
-        await api.patch(`/api/clients/${contactsClient.id}/contacts/${contactForm.id}`, payload);
-      } else {
-        await api.post(`/api/clients/${contactsClient.id}/contacts`, payload);
-      }
-      setContactForm({ nombre: '', cargo: '', telefono: '', email: '', esPrincipal: false });
-      await refreshContactsClient(contactsClient.id);
-    } catch (err) {
-      setContactError(err instanceof Error ? err.message : 'Error guardando contacto');
-    } finally {
-      setSavingContact(false);
-    }
-  };
-
-  const handleSetPrimaryContact = async (ct: Contact) => {
-    if (!contactsClient) return;
-    await api.patch(`/api/clients/${contactsClient.id}/contacts/${ct.id}`, { esPrincipal: true });
-    await refreshContactsClient(contactsClient.id);
-  };
-
-  const handleDeleteContact = async (ct: Contact) => {
-    if (!contactsClient || !window.confirm(`¿Eliminar contacto "${ct.nombre}"?`)) return;
-    await api.delete(`/api/clients/${contactsClient.id}/contacts/${ct.id}`);
-    await refreshContactsClient(contactsClient.id);
-  };
-
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -133,7 +80,10 @@ export function ClientsPage() {
         <input
           type="text"
           value={q}
-          onChange={e => { setQ(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
           placeholder="Buscar por nombre, CUIT, email o teléfono..."
           className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm outline-none focus:border-[#00a3e0]"
         />
@@ -153,10 +103,17 @@ export function ClientsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {data?.items.map(c => (
+            {data?.items.map((c) => (
               <tr key={c.id} className="hover:bg-slate-50/70">
                 <td className="px-4 py-3 font-medium text-[#112240]">
-                  <div>{c.nombre}</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>{c.nombre}</span>
+                    {c.dolibarrId && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        Dolibarr #{c.dolibarrId}
+                      </span>
+                    )}
+                  </div>
                   {c.direccion && <div className="text-xs text-slate-400">{c.direccion}</div>}
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-600">{c.cuit || '-'}</td>
@@ -167,11 +124,7 @@ export function ClientsPage() {
                 <td className="px-4 py-3 text-center">
                   <button
                     type="button"
-                    onClick={() => {
-                      setContactForm({ nombre: '', cargo: '', telefono: '', email: '', esPrincipal: false });
-                      setContactError('');
-                      setContactsClient(c);
-                    }}
+                    onClick={() => setContactsClient(c)}
                     className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-sky-50 hover:text-sky-700"
                   >
                     <Users className="h-3 w-3" />
@@ -190,6 +143,32 @@ export function ClientsPage() {
                   {c._count?.quotes ?? 0}
                 </td>
                 <td className="px-4 py-3 text-right">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={syncingClientId === c.id}
+                      onClick={async () => {
+                        setSyncingClientId(c.id);
+                        setError('');
+                        try {
+                          await api.post(`/api/dolibarr/clients/${c.id}/push`, {});
+                          await load();
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Error sincronizando con Dolibarr',
+                          );
+                        } finally {
+                          setSyncingClientId(null);
+                        }
+                      }}
+                      title="Sincronizar cliente y contactos con Dolibarr"
+                      className="rounded p-1.5 text-slate-500 hover:bg-sky-50 hover:text-[#29A8DC] disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-4 w-4 ${syncingClientId === c.id ? 'animate-spin' : ''}`}
+                      />
+                    </button>
+                  )}
                   <button
                     onClick={() => setEditing(c)}
                     className="rounded p-1.5 text-slate-500 hover:bg-slate-100"
@@ -211,7 +190,10 @@ export function ClientsPage() {
 
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={handleSave} className="w-full max-w-md space-y-3 rounded-xl bg-white p-6 shadow-xl">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-md space-y-3 rounded-xl bg-white p-6 shadow-xl"
+          >
             <h3 className="text-lg font-bold text-[#112240]">
               {editing.id ? 'Editar Cliente' : 'Nuevo Cliente'}
             </h3>
@@ -220,21 +202,21 @@ export function ClientsPage() {
               type="text"
               required
               value={editing.nombre || ''}
-              onChange={e => setEditing({ ...editing, nombre: e.target.value })}
+              onChange={(e) => setEditing({ ...editing, nombre: e.target.value })}
               placeholder="Nombre / Razón Social *"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <input
               type="text"
               value={editing.cuit || ''}
-              onChange={e => setEditing({ ...editing, cuit: e.target.value })}
+              onChange={(e) => setEditing({ ...editing, cuit: e.target.value })}
               placeholder="CUIT"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <input
               type="text"
               value={editing.direccion || ''}
-              onChange={e => setEditing({ ...editing, direccion: e.target.value })}
+              onChange={(e) => setEditing({ ...editing, direccion: e.target.value })}
               placeholder="Dirección"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
@@ -242,14 +224,14 @@ export function ClientsPage() {
               <input
                 type="text"
                 value={editing.telefono || ''}
-                onChange={e => setEditing({ ...editing, telefono: e.target.value })}
+                onChange={(e) => setEditing({ ...editing, telefono: e.target.value })}
                 placeholder="Teléfono"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
               <input
                 type="email"
                 value={editing.email || ''}
-                onChange={e => setEditing({ ...editing, email: e.target.value })}
+                onChange={(e) => setEditing({ ...editing, email: e.target.value })}
                 placeholder="Email"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
@@ -257,7 +239,7 @@ export function ClientsPage() {
             <textarea
               rows={2}
               value={editing.notas || ''}
-              onChange={e => setEditing({ ...editing, notas: e.target.value })}
+              onChange={(e) => setEditing({ ...editing, notas: e.target.value })}
               placeholder="Notas internas"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
@@ -269,7 +251,10 @@ export function ClientsPage() {
               >
                 Cancelar
               </button>
-              <button type="submit" className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white">
+              <button
+                type="submit"
+                className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white"
+              >
                 Guardar
               </button>
             </div>
@@ -277,164 +262,14 @@ export function ClientsPage() {
         </div>
       )}
 
-      {contactsClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-lg font-bold text-[#112240]">Contactos de {contactsClient.nombre}</h3>
-                <p className="text-xs text-slate-500">Personas de compras, obra, sistemas o administración</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setContactsClient(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveContact} className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="text-xs font-semibold text-[#112240]">
-                {contactForm.id ? 'Editar contacto' : 'Agregar contacto'}
-              </div>
-              {contactError && <div className="text-xs text-rose-600">{contactError}</div>}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <input
-                  type="text"
-                  required
-                  value={contactForm.nombre}
-                  onChange={e => setContactForm({ ...contactForm, nombre: e.target.value })}
-                  placeholder="Nombre y apellido *"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                />
-                <input
-                  type="text"
-                  value={contactForm.cargo}
-                  onChange={e => setContactForm({ ...contactForm, cargo: e.target.value })}
-                  placeholder="Cargo / Área (ej: Compras)"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                />
-                <input
-                  type="text"
-                  value={contactForm.telefono}
-                  onChange={e => setContactForm({ ...contactForm, telefono: e.target.value })}
-                  placeholder="Teléfono / WhatsApp"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                />
-                <input
-                  type="email"
-                  value={contactForm.email}
-                  onChange={e => setContactForm({ ...contactForm, email: e.target.value })}
-                  placeholder="Email"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={contactForm.esPrincipal}
-                    onChange={e => setContactForm({ ...contactForm, esPrincipal: e.target.checked })}
-                    className="h-4 w-4 rounded border-slate-300 text-[#00a3e0]"
-                  />
-                  Contacto principal
-                </label>
-                <div className="flex gap-2">
-                  {contactForm.id && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setContactForm({ nombre: '', cargo: '', telefono: '', email: '', esPrincipal: false })
-                      }
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                    >
-                      Cancelar edición
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={savingContact}
-                    className="rounded-lg bg-[#00a3e0] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#008ec4] disabled:opacity-50"
-                  >
-                    {savingContact ? 'Guardando...' : contactForm.id ? 'Actualizar' : 'Agregar'}
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            <div className="mt-4 space-y-2">
-              {(contactsClient.contacts || []).length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                  Este cliente aún no tiene contactos cargados.
-                </div>
-              ) : (
-                (contactsClient.contacts || []).map(ct => (
-                  <div
-                    key={ct.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 p-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-[#112240]">{ct.nombre}</span>
-                        {ct.cargo && (
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                            {ct.cargo}
-                          </span>
-                        )}
-                        {ct.esPrincipal && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                            Principal
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {[ct.telefono, ct.email].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {!ct.esPrincipal && (
-                        <button
-                          type="button"
-                          onClick={() => handleSetPrimaryContact(ct)}
-                          title="Marcar como principal"
-                          className="rounded p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
-                        >
-                          <Star className="h-4 w-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setContactForm({
-                            id: ct.id,
-                            nombre: ct.nombre,
-                            cargo: ct.cargo || '',
-                            telefono: ct.telefono || '',
-                            email: ct.email || '',
-                            esPrincipal: ct.esPrincipal,
-                          })
-                        }
-                        className="rounded p-1.5 text-slate-500 hover:bg-slate-100"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteContact(ct)}
-                        className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <ClientContactsModal
+        client={contactsClient}
+        onClose={() => setContactsClient(null)}
+        onUpdated={async (fresh) => {
+          setContactsClient(fresh);
+          await load();
+        }}
+      />
     </div>
   );
 }

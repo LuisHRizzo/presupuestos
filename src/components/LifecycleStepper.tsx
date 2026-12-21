@@ -47,11 +47,7 @@ export function LifecycleStepper({
                 </div>
                 <span
                   className={`text-xs font-semibold ${
-                    done
-                      ? 'text-emerald-700'
-                      : active
-                        ? 'text-[#112240]'
-                        : 'text-slate-400'
+                    done ? 'text-emerald-700' : active ? 'text-[#112240]' : 'text-slate-400'
                   }`}
                 >
                   {st.label}

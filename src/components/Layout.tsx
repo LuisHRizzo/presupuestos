@@ -149,10 +149,7 @@ export function Layout() {
       {/* Mobile drawer */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/60"
-            onClick={() => setSidebarOpen(false)}
-          />
+          <div className="fixed inset-0 bg-slate-900/60" onClick={() => setSidebarOpen(false)} />
           <div className="relative z-10 w-64 max-w-[80vw]">
             <SidebarContent />
           </div>

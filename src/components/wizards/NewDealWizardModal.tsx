@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, FileText, Search, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FileText, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatMoney } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 import type { Client, Currency, Opportunity, PaginatedResponse, Role } from '../../types';
+import { NewDealClientStep } from './NewDealClientStep';
 
 interface Props {
   open: boolean;
@@ -43,16 +44,9 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Paso 1: Cliente
-  const [clientSearch, setClientSearch] = useState('');
   const [clientId, setClientId] = useState<number | ''>('');
   const [contactId, setContactId] = useState<number | ''>('');
-  const [creatingClient, setCreatingClient] = useState(false);
-  const [newClientName, setNewClientName] = useState('');
-  const [newClientPhone, setNewClientPhone] = useState('');
-  const [newClientEmail, setNewClientEmail] = useState('');
 
-  // Paso 2: Negocio
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<Currency>('USD');
@@ -64,13 +58,8 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
     if (!open) return;
     setStep(1);
     setError('');
-    setClientSearch('');
     setClientId('');
     setContactId('');
-    setCreatingClient(false);
-    setNewClientName('');
-    setNewClientPhone('');
-    setNewClientEmail('');
     setTitle('');
     setAmount('');
     setCurrency('USD');
@@ -89,37 +78,12 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
       .catch(() => {});
   }, [open, isPrivileged]);
 
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients.slice(0, 8);
-    return clients.filter((c) => c.nombre.toLowerCase().includes(q)).slice(0, 10);
-  }, [clients, clientSearch]);
-
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === clientId) || null,
     [clients, clientId],
   );
 
   if (!open) return null;
-
-  const handleQuickCreateClient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClientName.trim()) return;
-    setError('');
-    try {
-      const created = await api.post<Client>('/api/clients', {
-        nombre: newClientName.trim(),
-        telefono: newClientPhone.trim() || null,
-        email: newClientEmail.trim() || null,
-      });
-      setClients((prev) => [created, ...prev]);
-      setClientId(created.id);
-      setContactId('');
-      setCreatingClient(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error creando cliente');
-    }
-  };
 
   const handleSubmit = async (goToQuote: boolean) => {
     if (!clientId || !title.trim()) return;
@@ -157,7 +121,6 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-        {/* Header + indicador de pasos */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-lg font-bold text-[#112240]">Nuevo Negocio</h2>
@@ -176,132 +139,36 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className={`h-1.5 flex-1 rounded-full ${
-                n <= step ? 'bg-[#29A8DC]' : 'bg-slate-100'
-              }`}
+              className={`h-1.5 flex-1 rounded-full ${n <= step ? 'bg-[#29A8DC]' : 'bg-slate-100'}`}
             />
           ))}
         </div>
 
         {error && (
-          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </div>
+          <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
         )}
 
-        {/* Paso 1: Cliente */}
         {step === 1 && (
-          <div className="mt-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#112240]">1. ¿Para qué cliente es?</h3>
-              <button
-                type="button"
-                onClick={() => setCreatingClient(!creatingClient)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#29A8DC] hover:underline"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                {creatingClient ? 'Elegir existente' : 'Cliente nuevo'}
-              </button>
-            </div>
-
-            {creatingClient ? (
-              <form onSubmit={handleQuickCreateClient} className="space-y-3 rounded-xl bg-slate-50 p-3">
-                <input
-                  required
-                  type="text"
-                  value={newClientName}
-                  onChange={(e) => setNewClientName(e.target.value)}
-                  placeholder="Nombre o Razón Social *"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={newClientPhone}
-                    onChange={(e) => setNewClientPhone(e.target.value)}
-                    placeholder="Teléfono / WhatsApp"
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="email"
-                    value={newClientEmail}
-                    onChange={(e) => setNewClientEmail(e.target.value)}
-                    placeholder="Email"
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full rounded-lg bg-[#112240] py-2 text-xs font-semibold text-white hover:bg-[#1a3461]"
-                >
-                  Crear y seleccionar cliente
-                </button>
-              </form>
-            ) : (
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={clientSearch}
-                    onChange={(e) => setClientSearch(e.target.value)}
-                    placeholder="Buscar cliente por nombre..."
-                    className="w-full rounded-lg border border-slate-200 py-2 pr-3 pl-9 text-sm"
-                  />
-                </div>
-                <div className="max-h-44 space-y-1.5 overflow-y-auto">
-                  {filteredClients.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setClientId(c.id);
-                        setContactId('');
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition ${
-                        clientId === c.id
-                          ? 'border-[#29A8DC] bg-sky-50 font-semibold text-[#112240]'
-                          : 'border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>{c.nombre}</span>
-                      {clientId === c.id && <Check className="h-4 w-4 text-[#29A8DC]" />}
-                    </button>
-                  ))}
-                </div>
-
-                {selectedClient && (selectedClient.contacts || []).length > 0 && (
-                  <select
-                    value={contactId}
-                    onChange={(e) => setContactId(e.target.value ? Number(e.target.value) : '')}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                  >
-                    <option value="">Contacto opcional...</option>
-                    {selectedClient.contacts?.map((ct) => (
-                      <option key={ct.id} value={ct.id}>
-                        {ct.nombre} {ct.cargo ? `(${ct.cargo})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            )}
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                disabled={!clientId}
-                onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#29A8DC] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2295c4] disabled:opacity-40"
-              >
-                Siguiente
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          <NewDealClientStep
+            clients={clients}
+            clientId={clientId}
+            contactId={contactId}
+            selectedClient={selectedClient}
+            onSelectClient={(id) => {
+              setClientId(id);
+              setContactId('');
+            }}
+            onSelectContact={setContactId}
+            onClientCreated={(created) => {
+              setClients((prev) => [created, ...prev]);
+              setClientId(created.id);
+              setContactId('');
+            }}
+            onError={setError}
+            onNext={() => setStep(2)}
+          />
         )}
 
-        {/* Paso 2: Datos del negocio */}
         {step === 2 && (
           <div className="mt-4 space-y-3">
             <h3 className="text-sm font-bold text-[#112240]">2. ¿Qué trabajo necesitan?</h3>
@@ -419,7 +286,6 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
           </div>
         )}
 
-        {/* Paso 3: Confirmar y elegir acción */}
         {step === 3 && (
           <div className="mt-4 space-y-4">
             <h3 className="text-sm font-bold text-[#112240]">3. ¿Cómo querés seguir?</h3>
@@ -430,7 +296,8 @@ export function NewDealWizardModal({ open, onClose, onCreated }: Props) {
                 Cliente: <span className="font-semibold">{selectedClient?.nombre}</span>
               </div>
               <div className="mt-1 text-xs text-slate-600">
-                Estimado: <span className="font-semibold">{formatMoney(Number(amount) || 0, currency)}</span>
+                Estimado:{' '}
+                <span className="font-semibold">{formatMoney(Number(amount) || 0, currency)}</span>
                 {followUp ? ` · Seguimiento: ${followUp}` : ''}
               </div>
             </div>

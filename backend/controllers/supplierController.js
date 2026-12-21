@@ -96,7 +96,8 @@ export async function updateSupplier(req, res) {
     res.json(updated);
   } catch (error) {
     if (error.code === 'P2025') return res.status(404).json({ error: 'Proveedor no encontrado.' });
-    if (error.code === 'P2002') return res.status(409).json({ error: 'Ya existe un proveedor con ese nombre.' });
+    if (error.code === 'P2002')
+      return res.status(409).json({ error: 'Ya existe un proveedor con ese nombre.' });
     res.status(500).json({ error: error.message });
   }
 }

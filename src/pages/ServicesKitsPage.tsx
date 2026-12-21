@@ -1,28 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatMoney } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import type { Kit, Product, ServiceItem } from '../types';
+import { type EditingKitState, KitEditorModal } from '../components/servicesKits/KitEditorModal';
+import type { Kit, ServiceItem } from '../types';
 
 export function ServicesKitsPage() {
   const { isPrivileged } = useAuth();
   const [tab, setTab] = useState<'services' | 'kits'>('services');
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [kits, setKits] = useState<Kit[]>([]);
-
-  // Modal servicio
   const [editingSrv, setEditingSrv] = useState<Partial<ServiceItem> | null>(null);
-
-  // Modal kit
-  const [editingKit, setEditingKit] = useState<{
-    id?: number;
-    nombre: string;
-    descripcion: string;
-    items: { productId?: number | null; serviceId?: number | null; label: string; cantidad: number }[];
-  } | null>(null);
-  const [kitProdQ, setKitProdQ] = useState('');
-  const [kitProdResults, setKitProdResults] = useState<Product[]>([]);
+  const [editingKit, setEditingKit] = useState<EditingKitState | null>(null);
 
   const loadAll = async () => {
     const [s, k] = await Promise.all([
@@ -36,20 +26,6 @@ export function ServicesKitsPage() {
   useEffect(() => {
     loadAll();
   }, []);
-
-  useEffect(() => {
-    if (kitProdQ.trim().length < 2) {
-      setKitProdResults([]);
-      return;
-    }
-    const t = setTimeout(async () => {
-      const res = await api.get<Product[]>(
-        `/api/products/search?q=${encodeURIComponent(kitProdQ.trim())}`
-      );
-      setKitProdResults(res);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [kitProdQ]);
 
   const saveService = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,27 +42,6 @@ export function ServicesKitsPage() {
   const deleteService = async (id: number) => {
     if (!window.confirm('¿Desactivar servicio?')) return;
     await api.delete(`/api/services/${id}`);
-    loadAll();
-  };
-
-  const saveKit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingKit) return;
-    const payload = {
-      nombre: editingKit.nombre,
-      descripcion: editingKit.descripcion || null,
-      items: editingKit.items.map(i => ({
-        productId: i.productId ?? null,
-        serviceId: i.serviceId ?? null,
-        cantidad: i.cantidad,
-      })),
-    };
-    if (editingKit.id) {
-      await api.put(`/api/kits/${editingKit.id}`, payload);
-    } else {
-      await api.post('/api/kits', payload);
-    }
-    setEditingKit(null);
     loadAll();
   };
 
@@ -144,9 +99,7 @@ export function ServicesKitsPage() {
         <button
           onClick={() => setTab('kits')}
           className={`border-b-2 px-4 py-2 text-sm font-semibold ${
-            tab === 'kits'
-              ? 'border-[#00a3e0] text-[#112240]'
-              : 'border-transparent text-slate-500'
+            tab === 'kits' ? 'border-[#00a3e0] text-[#112240]' : 'border-transparent text-slate-500'
           }`}
         >
           Kits ({kits.length})
@@ -168,9 +121,11 @@ export function ServicesKitsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {services.map(s => (
+              {services.map((s) => (
                 <tr key={s.id}>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-[#112240]">{s.codigo}</td>
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-[#112240]">
+                    {s.codigo}
+                  </td>
                   <td className="px-4 py-3 font-medium text-slate-800">{s.descripcion}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{s.tipo}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{s.unidad}</td>
@@ -205,7 +160,7 @@ export function ServicesKitsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {kits.map(kit => (
+          {kits.map((kit) => (
             <div key={kit.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -220,7 +175,7 @@ export function ServicesKitsPage() {
                           id: kit.id,
                           nombre: kit.nombre,
                           descripcion: kit.descripcion || '',
-                          items: kit.items.map(i => ({
+                          items: kit.items.map((i) => ({
                             productId: i.productId,
                             serviceId: i.serviceId,
                             label: i.product?.descripcion || i.service?.descripcion || 'Ítem',
@@ -243,7 +198,7 @@ export function ServicesKitsPage() {
               </div>
 
               <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                {kit.items.map(i => (
+                {kit.items.map((i) => (
                   <li key={i.id} className="flex justify-between">
                     <span>
                       {i.cantidad}× {i.product?.descripcion || i.service?.descripcion}
@@ -252,7 +207,7 @@ export function ServicesKitsPage() {
                       {formatMoney(
                         (i.product?.precioReferenciaUsd ?? i.service?.precioReferenciaUsd ?? 0) *
                           i.cantidad,
-                        'USD'
+                        'USD',
                       )}
                     </span>
                   </li>
@@ -273,10 +228,12 @@ export function ServicesKitsPage() {
         </div>
       )}
 
-      {/* Modal Servicio */}
       {editingSrv && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={saveService} className="w-full max-w-md space-y-3 rounded-xl bg-white p-6 shadow-xl">
+          <form
+            onSubmit={saveService}
+            className="w-full max-w-md space-y-3 rounded-xl bg-white p-6 shadow-xl"
+          >
             <h3 className="text-lg font-bold text-[#112240]">
               {editingSrv.id ? 'Editar Servicio' : 'Nuevo Servicio'}
             </h3>
@@ -284,7 +241,7 @@ export function ServicesKitsPage() {
               type="text"
               required
               value={editingSrv.codigo || ''}
-              onChange={e => setEditingSrv({ ...editingSrv, codigo: e.target.value })}
+              onChange={(e) => setEditingSrv({ ...editingSrv, codigo: e.target.value })}
               placeholder="Código *"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
@@ -292,14 +249,14 @@ export function ServicesKitsPage() {
               type="text"
               required
               value={editingSrv.descripcion || ''}
-              onChange={e => setEditingSrv({ ...editingSrv, descripcion: e.target.value })}
+              onChange={(e) => setEditingSrv({ ...editingSrv, descripcion: e.target.value })}
               placeholder="Descripción *"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <div className="grid grid-cols-2 gap-3">
               <select
                 value={editingSrv.tipo || 'INGENIERIA'}
-                onChange={e => setEditingSrv({ ...editingSrv, tipo: e.target.value })}
+                onChange={(e) => setEditingSrv({ ...editingSrv, tipo: e.target.value })}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               >
                 <option value="HORAS_SOPORTE">HORAS_SOPORTE</option>
@@ -310,7 +267,7 @@ export function ServicesKitsPage() {
                 type="text"
                 required
                 value={editingSrv.unidad || ''}
-                onChange={e => setEditingSrv({ ...editingSrv, unidad: e.target.value })}
+                onChange={(e) => setEditingSrv({ ...editingSrv, unidad: e.target.value })}
                 placeholder="Unidad (hora, jornada)"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
@@ -321,7 +278,7 @@ export function ServicesKitsPage() {
                 min="0"
                 step="0.01"
                 value={editingSrv.costoBaseUsd ?? 0}
-                onChange={e =>
+                onChange={(e) =>
                   setEditingSrv({ ...editingSrv, costoBaseUsd: parseFloat(e.target.value) || 0 })
                 }
                 placeholder="Costo Base USD"
@@ -332,7 +289,9 @@ export function ServicesKitsPage() {
                 min="0"
                 step="0.5"
                 value={editingSrv.iva ?? 21}
-                onChange={e => setEditingSrv({ ...editingSrv, iva: parseFloat(e.target.value) || 0 })}
+                onChange={(e) =>
+                  setEditingSrv({ ...editingSrv, iva: parseFloat(e.target.value) || 0 })
+                }
                 placeholder="IVA %"
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
@@ -345,7 +304,10 @@ export function ServicesKitsPage() {
               >
                 Cancelar
               </button>
-              <button type="submit" className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white">
+              <button
+                type="submit"
+                className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white"
+              >
                 Guardar
               </button>
             </div>
@@ -353,137 +315,13 @@ export function ServicesKitsPage() {
         </div>
       )}
 
-      {/* Modal Kit */}
-      {editingKit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={saveKit} className="w-full max-w-lg space-y-3 rounded-xl bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-[#112240]">
-              {editingKit.id ? 'Editar Kit' : 'Nuevo Kit'}
-            </h3>
-            <input
-              type="text"
-              required
-              value={editingKit.nombre}
-              onChange={e => setEditingKit({ ...editingKit, nombre: e.target.value })}
-              placeholder="Nombre del Kit *"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="text"
-              value={editingKit.descripcion}
-              onChange={e => setEditingKit({ ...editingKit, descripcion: e.target.value })}
-              placeholder="Descripción breve"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={kitProdQ}
-                onChange={e => setKitProdQ(e.target.value)}
-                placeholder="Buscar producto para agregar al kit..."
-                className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm"
-              />
-              {kitProdResults.length > 0 && (
-                <div className="absolute right-0 left-0 z-10 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow">
-                  {kitProdResults.map(p => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setEditingKit({
-                          ...editingKit,
-                          items: [
-                            ...editingKit.items,
-                            { productId: p.id, label: `${p.codigo} - ${p.descripcion}`, cantidad: 1 },
-                          ],
-                        });
-                        setKitProdQ('');
-                        setKitProdResults([]);
-                      }}
-                      className="block w-full border-b border-slate-100 px-3 py-1.5 text-left text-xs hover:bg-sky-50"
-                    >
-                      {p.codigo} — {p.descripcion}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <select
-              defaultValue=""
-              onChange={e => {
-                const srv = services.find(s => s.id === Number(e.target.value));
-                if (srv) {
-                  setEditingKit({
-                    ...editingKit,
-                    items: [
-                      ...editingKit.items,
-                      { serviceId: srv.id, label: srv.descripcion, cantidad: 1 },
-                    ],
-                  });
-                }
-                e.target.value = '';
-              }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="">+ Agregar servicio al kit...</option>
-              {services.map(s => (
-                <option key={s.id} value={s.id}>{s.descripcion}</option>
-              ))}
-            </select>
-
-            <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2">
-              {editingKit.items.map((it, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="truncate">{it.label}</span>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="1"
-                      value={it.cantidad}
-                      onChange={e => {
-                        const qty = Math.max(parseInt(e.target.value, 10) || 1, 1);
-                        setEditingKit({
-                          ...editingKit,
-                          items: editingKit.items.map((x, i) => (i === idx ? { ...x, cantidad: qty } : x)),
-                        });
-                      }}
-                      className="w-14 rounded border border-slate-300 px-1.5 py-0.5 text-center"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingKit({
-                          ...editingKit,
-                          items: editingKit.items.filter((_, i) => i !== idx),
-                        })
-                      }
-                      className="text-rose-500"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingKit(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
-              >
-                Cancelar
-              </button>
-              <button type="submit" className="rounded-lg bg-[#00a3e0] px-4 py-2 text-sm font-semibold text-white">
-                Guardar Kit
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <KitEditorModal
+        editingKit={editingKit}
+        services={services}
+        onChange={setEditingKit}
+        onClose={() => setEditingKit(null)}
+        onSaved={loadAll}
+      />
     </div>
   );
 }

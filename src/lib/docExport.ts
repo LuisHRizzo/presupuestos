@@ -30,21 +30,29 @@ function markdownToWordHtml(md: string): string {
 
   const closeTable = () => {
     if (tableRows.length === 0) return;
-    const cleanRows = tableRows.filter(r => !r.every(c => /^:?-{2,}:?$/.test(c.trim())));
+    const cleanRows = tableRows.filter((r) => !r.every((c) => /^:?-{2,}:?$/.test(c.trim())));
     if (cleanRows.length > 0) {
       const [head, ...body] = cleanRows;
-      out.push('<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:9.5pt;">');
+      out.push(
+        '<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:9.5pt;">',
+      );
       out.push(
         `<thead><tr style="background-color:#0C3A5E;color:#ffffff;">${head
-          .map(c => `<th style="border:1px solid #0C3A5E;padding:6px;text-align:left;">${formatInlineMarkdown(c)}</th>`)
-          .join('')}</tr></thead>`
+          .map(
+            (c) =>
+              `<th style="border:1px solid #0C3A5E;padding:6px;text-align:left;">${formatInlineMarkdown(c)}</th>`,
+          )
+          .join('')}</tr></thead>`,
       );
       out.push('<tbody>');
-      body.forEach(row => {
+      body.forEach((row) => {
         out.push(
           `<tr>${row
-            .map(c => `<td style="border:1px solid #cbd5e1;padding:6px;">${formatInlineMarkdown(c)}</td>`)
-            .join('')}</tr>`
+            .map(
+              (c) =>
+                `<td style="border:1px solid #cbd5e1;padding:6px;">${formatInlineMarkdown(c)}</td>`,
+            )
+            .join('')}</tr>`,
         );
       });
       out.push('</tbody></table>');
@@ -62,7 +70,12 @@ function markdownToWordHtml(md: string): string {
 
     if (line.startsWith('|') && line.endsWith('|')) {
       closeList();
-      tableRows.push(line.slice(1, -1).split('|').map(c => c.trim()));
+      tableRows.push(
+        line
+          .slice(1, -1)
+          .split('|')
+          .map((c) => c.trim()),
+      );
       continue;
     }
 
@@ -70,19 +83,27 @@ function markdownToWordHtml(md: string): string {
 
     if (line.startsWith('### ')) {
       closeList();
-      out.push(`<h3 style="color:#0C3A5E;font-size:12pt;margin:12px 0 4px;">${formatInlineMarkdown(line.slice(4))}</h3>`);
+      out.push(
+        `<h3 style="color:#0C3A5E;font-size:12pt;margin:12px 0 4px;">${formatInlineMarkdown(line.slice(4))}</h3>`,
+      );
     } else if (line.startsWith('## ')) {
       closeList();
-      out.push(`<h2 style="color:#071A2B;font-size:13pt;margin:14px 0 6px;border-bottom:1px solid #cbd5e1;padding-bottom:3px;">${formatInlineMarkdown(line.slice(3))}</h2>`);
+      out.push(
+        `<h2 style="color:#071A2B;font-size:13pt;margin:14px 0 6px;border-bottom:1px solid #cbd5e1;padding-bottom:3px;">${formatInlineMarkdown(line.slice(3))}</h2>`,
+      );
     } else if (line.startsWith('# ')) {
       closeList();
-      out.push(`<h1 style="color:#071A2B;font-size:15pt;margin:14px 0 8px;">${formatInlineMarkdown(line.slice(2))}</h1>`);
+      out.push(
+        `<h1 style="color:#071A2B;font-size:15pt;margin:14px 0 8px;">${formatInlineMarkdown(line.slice(2))}</h1>`,
+      );
     } else if (/^[-*•]\s+/.test(line)) {
       if (!inList) {
         out.push('<ul style="margin:6px 0 8px 18px;padding:0;">');
         inList = true;
       }
-      out.push(`<li style="margin:3px 0;">${formatInlineMarkdown(line.replace(/^[-*•]\s+/, ''))}</li>`);
+      out.push(
+        `<li style="margin:3px 0;">${formatInlineMarkdown(line.replace(/^[-*•]\s+/, ''))}</li>`,
+      );
     } else {
       closeList();
       out.push(`<p style="margin:6px 0;">${formatInlineMarkdown(line)}</p>`);
@@ -139,7 +160,7 @@ export function downloadOfferLetterDoc(params: ExportOfferLetterDocParams) {
 
   const bodyHtml = markdownToWordHtml(offerLetter);
 
-  const hasGroups = items.some(it => Boolean(it.optionGroup?.trim()));
+  const hasGroups = items.some((it) => Boolean(it.optionGroup?.trim()));
   let economicSectionHtml = '';
 
   if (items.length > 0) {
@@ -159,7 +180,7 @@ export function downloadOfferLetterDoc(params: ExportOfferLetterDocParams) {
         const letter = hasPrefix ? rawName[0] : String.fromCharCode(65 + gIdx);
         const displayTitle = hasPrefix ? rawName : `${letter}. ${rawName}`;
         const grpSub = round2(
-          grpItems.reduce((a, i) => a + (i.subtotal ?? round2(i.precioUnitario * i.cantidad)), 0)
+          grpItems.reduce((a, i) => a + (i.subtotal ?? round2(i.precioUnitario * i.cantidad)), 0),
         );
         const grpTot = round2(grpItems.reduce((a, i) => a + i.totalLinea, 0));
         const grpIva = round2(grpTot - grpSub);
@@ -167,7 +188,7 @@ export function downloadOfferLetterDoc(params: ExportOfferLetterDocParams) {
       });
 
       const nextLetter = String.fromCharCode(65 + groupSummaries.length);
-      const sumLabel = groupSummaries.map(g => g.letter).join(' + ');
+      const sumLabel = groupSummaries.map((g) => g.letter).join(' + ');
 
       const tablesHtml = groupSummaries
         .map(({ displayTitle, grpItems, grpSub, grpIva, grpTot }) => {
@@ -224,7 +245,7 @@ export function downloadOfferLetterDoc(params: ExportOfferLetterDocParams) {
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;white-space:nowrap;">${formatMoney(grpSub, currency)}</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;white-space:nowrap;">${formatMoney(grpIva, currency)}</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;white-space:nowrap;"><strong>${formatMoney(grpTot, currency)}</strong></td>
-      </tr>`
+      </tr>`,
         )
         .join('');
 
@@ -265,7 +286,7 @@ export function downloadOfferLetterDoc(params: ExportOfferLetterDocParams) {
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;white-space:nowrap;">${formatMoney(it.precioUnitario, currency)}</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">${it.ivaPct}%</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;white-space:nowrap;"><strong>${formatMoney(it.totalLinea, currency)}</strong></td>
-      </tr>`
+      </tr>`,
         )
         .join('');
 

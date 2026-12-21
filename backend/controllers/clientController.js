@@ -238,7 +238,9 @@ export async function createContact(req, res) {
     const client = await prisma.client.findUnique({ where: { id: clientId } });
     if (!client) return res.status(404).json({ error: 'Cliente no encontrado.' });
     if (!canAccessClient(client, req.user)) {
-      return res.status(403).json({ error: 'No tenés permisos para agregar contactos a este cliente.' });
+      return res
+        .status(403)
+        .json({ error: 'No tenés permisos para agregar contactos a este cliente.' });
     }
 
     const parsed = contactSchema.safeParse(req.body);
