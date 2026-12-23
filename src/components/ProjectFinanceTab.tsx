@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Receipt, Repeat, Wallet } from 'lucide-react';
+import { Download, Plus, Receipt, Repeat, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { FinanceEntryWizardModal } from './wizards/FinanceEntryWizardModal';
 import { SecurityConfirmModal } from './SecurityConfirmModal';
@@ -38,6 +38,7 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
 
   const [showInvModal, setShowInvModal] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<ProjectInvoice | null>(null);
+  const [pullingInvoices, setPullingInvoices] = useState(false);
   const [showEntryWizard, setShowEntryWizard] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState<ProjectInvoice | null>(null);
   const [showSubModal, setShowSubModal] = useState(false);
@@ -172,6 +173,28 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
               <option value="EMITIDA">Solo Emitidas (Ventas)</option>
               <option value="RECIBIDA">Solo Recibidas (Compras)</option>
             </select>
+            <button
+              type="button"
+              disabled={pullingInvoices}
+              onClick={async () => {
+                setPullingInvoices(true);
+                setError('');
+                try {
+                  await api.post('/api/dolibarr/invoices/sync-pull', { projectId });
+                  await loadFinance();
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : 'Error trayendo facturas desde Dolibarr',
+                  );
+                } finally {
+                  setPullingInvoices(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0C3A5E] hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-[#29A8DC]" />
+              {pullingInvoices ? 'Trayendo...' : 'Traer de Dolibarr'}
+            </button>
             <button
               type="button"
               onClick={() => {

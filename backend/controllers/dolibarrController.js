@@ -3,6 +3,7 @@ import { logAudit } from '../lib/audit.js';
 import {
   pullCatalogFromDolibarr,
   pullClientsFromDolibarr,
+  pullInvoicesFromDolibarr,
   pullProjectsFromDolibarr,
   pullSuppliersFromDolibarr,
   pullUsersFromDolibarr,
@@ -248,6 +249,26 @@ export async function syncPushSuppliersHandler(req, res) {
       action: 'SYNC',
       entityType: 'SUPPLIER',
       summary: `${req.user.nombre} envió ${result.pushed}/${result.total} proveedores a Dolibarr`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/invoices/sync-pull ──────────────
+export async function syncPullInvoicesHandler(req, res) {
+  try {
+    const rawProjectId = req.body?.projectId ? parseInt(req.body.projectId, 10) : null;
+    const projectId = rawProjectId && !Number.isNaN(rawProjectId) ? rawProjectId : null;
+    const result = await pullInvoicesFromDolibarr({ userId: req.user.id, projectId });
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'INVOICE',
+      projectId,
+      summary: `${req.user.nombre} importó facturas desde Dolibarr (+${result.created} nuevas, ${result.updated} actualizadas, ${result.skippedWithoutProject} omitidas sin proyecto)`,
     });
 
     res.json(result);

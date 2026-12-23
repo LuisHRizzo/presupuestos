@@ -3,6 +3,7 @@ import {
   ensureDolibarrInvoiceValidated,
   syncDolibarrInvoicePaymentStatus,
 } from '../backend/services/dolibarr/documents.js';
+import { mapDolibarrInvoiceStatus } from '../backend/services/dolibarr/invoicePull.js';
 
 describe('ensureDolibarrInvoiceValidated', () => {
   it('validates draft EMITIDA invoice and refreshes ref', async () => {
@@ -188,5 +189,15 @@ describe('syncDolibarrInvoicePaymentStatus', () => {
 
     expect(requestFn).not.toHaveBeenCalled();
     expect(res).toEqual({ paymentSynced: false, action: null });
+  });
+});
+
+describe('mapDolibarrInvoiceStatus', () => {
+  it('maps Dolibarr remote status flags to local InvoiceStatus', () => {
+    expect(mapDolibarrInvoiceStatus({ statut: '3', paye: '0' })).toBe('ANULADA');
+    expect(mapDolibarrInvoiceStatus({ statut: '2', paye: '1' })).toBe('PAGADA');
+    expect(mapDolibarrInvoiceStatus({ statut: '1', paye: '1' })).toBe('PAGADA');
+    expect(mapDolibarrInvoiceStatus({ statut: '1', paye: '0' })).toBe('PENDIENTE');
+    expect(mapDolibarrInvoiceStatus({ statut: '0', paye: '0' })).toBe('PENDIENTE');
   });
 });

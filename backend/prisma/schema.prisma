@@ -708,7 +708,7 @@ model ProjectInvoice {
   deletedAt            DateTime?
   deletedById          Int?
   deletionReason       String?
-  dolibarrId           Int?                @unique
+  dolibarrId           Int?
   dolibarrSyncedAt     DateTime?
   attachmentName       String?
   attachmentMime       String?
@@ -717,6 +717,8 @@ model ProjectInvoice {
   dolibarrDocSyncedAt  DateTime?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
+
+  @@unique([direction, dolibarrId])
 }
 
 model ProjectExpense {
