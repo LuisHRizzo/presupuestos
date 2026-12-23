@@ -76,10 +76,12 @@ export function ProjectTabsBar({
           Historial
         </button>
       )}
-      <button type="button" onClick={() => onSelectTab('config')} className={tabClass('config')}>
-        <Settings className="h-4 w-4" />
-        Alcance y Configuración
-      </button>
+      {isPrivileged && (
+        <button type="button" onClick={() => onSelectTab('config')} className={tabClass('config')}>
+          <Settings className="h-4 w-4" />
+          Alcance y Configuración
+        </button>
+      )}
     </div>
   );
 }

@@ -264,7 +264,7 @@ export function ProjectDetailPage() {
 
       {activeTab === 'audit' && isPrivileged && <ProjectAuditTab projectId={project.id} />}
 
-      {activeTab === 'config' && (
+      {activeTab === 'config' && isPrivileged && (
         <ProjectConfigTab
           project={project}
           team={team}
