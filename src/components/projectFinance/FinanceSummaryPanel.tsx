@@ -171,7 +171,27 @@ export function FinanceSummaryPanel({
               </span>
             </div>
             <div>
-              IIBB ({summary.iibbRatePct}%): {formatMoney(summary.iibbNetPayable, displayCurrency)}
+              {(() => {
+                const iibbBalance =
+                  summary.iibbBalance ?? summary.iibbEstimated - summary.iibbRetPer;
+                return (
+                  <>
+                    IIBB ({summary.iibbRatePct}% · {iibbBalance >= 0 ? 'a pagar' : 'a favor'}):{' '}
+                    <span
+                      className={`font-semibold ${
+                        iibbBalance < 0 ? 'text-emerald-700' : 'text-[#112240]'
+                      }`}
+                    >
+                      {formatMoney(iibbBalance, displayCurrency)}
+                    </span>
+                    {summary.iibbRetPer > 0 && (
+                      <span className="ml-1 text-[11px] text-slate-400">
+                        (Ret/Per: {formatMoney(summary.iibbRetPer, displayCurrency)})
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
             </div>
             <div>
               Ganancias est. ({summary.gananciasRatePct}%):{' '}

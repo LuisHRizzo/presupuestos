@@ -129,7 +129,7 @@ export function FinancePage() {
           </div>
           <div className="text-xs text-slate-500">
             IVA: {formatMoney(totals.ivaBalance, displayCurrency)} · IIBB:{' '}
-            {formatMoney(totals.iibbNetPayable, displayCurrency)}
+            {formatMoney(totals.iibbBalance ?? totals.iibbNetPayable, displayCurrency)}
           </div>
         </div>
 
