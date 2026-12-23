@@ -21,6 +21,9 @@ interface QuoteCommercialCardProps {
   isPrivileged: boolean;
   referenceMarkupPct: number;
   onChangeReferenceMarkupPct: (v: number) => void;
+  ownerUserId?: number | '';
+  owners?: Array<{ id: number; nombre: string; email: string }>;
+  onChangeOwnerUserId?: (v: number | '') => void;
 }
 
 export function QuoteCommercialCard({
@@ -43,6 +46,9 @@ export function QuoteCommercialCard({
   isPrivileged,
   referenceMarkupPct,
   onChangeReferenceMarkupPct,
+  ownerUserId,
+  owners,
+  onChangeOwnerUserId,
 }: QuoteCommercialCardProps) {
   return (
     <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -161,6 +167,25 @@ export function QuoteCommercialCard({
             onChange={(e) => onChangeReferenceMarkupPct(parseFloat(e.target.value) || 0)}
             className="w-full rounded-lg border border-purple-300 bg-purple-50/50 px-3 py-2 text-sm font-semibold text-purple-900 outline-none focus:border-purple-500"
           />
+        </div>
+      )}
+
+      {isPrivileged && owners && owners.length > 0 && onChangeOwnerUserId && (
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            Responsable / Contacto Comercial
+          </label>
+          <select
+            value={ownerUserId ?? ''}
+            onChange={(e) => onChangeOwnerUserId(e.target.value ? Number(e.target.value) : '')}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#29A8DC]"
+          >
+            {owners.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.nombre} ({o.email})
+              </option>
+            ))}
+          </select>
         </div>
       )}
     </div>

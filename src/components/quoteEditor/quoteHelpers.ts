@@ -126,6 +126,7 @@ export function createPastedDraftLines(pasted: PastedQuoteLine[]): DraftLine[] {
 export function buildQuotePayload({
   clientId,
   opportunityId,
+  ownerUserId,
   documentType,
   modalidad,
   currency,
@@ -150,6 +151,7 @@ export function buildQuotePayload({
 }: {
   clientId: number | '';
   opportunityId: number | null;
+  ownerUserId?: number | '';
   documentType: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
@@ -175,6 +177,7 @@ export function buildQuotePayload({
   return {
     clientId: clientId === '' ? null : Number(clientId),
     opportunityId,
+    ...(isPrivileged && ownerUserId ? { userId: Number(ownerUserId) } : {}),
     documentType,
     modalidad,
     currency,

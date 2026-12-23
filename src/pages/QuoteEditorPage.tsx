@@ -39,8 +39,8 @@ export function QuoteEditorPage() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  const { clients, setClients, services, kits, knownProviders, setKnownProviders } =
-    useQuoteCatalogs();
+  const { clients, setClients, services, kits, knownProviders, setKnownProviders, owners } =
+    useQuoteCatalogs(isPrivileged);
 
   const [numero, setNumero] = useState('');
   const [shareToken, setShareToken] = useState('');
@@ -58,6 +58,7 @@ export function QuoteEditorPage() {
     const raw = Number(searchParams.get('clientId'));
     return raw && !Number.isNaN(raw) ? raw : '';
   });
+  const [ownerUserId, setOwnerUserId] = useState<number | ''>(() => user?.id ?? '');
   const [documentType, setDocumentType] = useState<QuoteDocumentType>('PRESUPUESTO');
   const [modalidad, setModalidad] = useState<SaleMode>('IOTEC');
   const [currency, setCurrency] = useState<Currency>('USD');
@@ -126,6 +127,7 @@ export function QuoteEditorPage() {
         setManagerApproved(Boolean(q.managerApproved));
         setManagerApprovedByName(q.managerApprovedBy?.nombre ?? '');
         setClientId(q.clientId ?? '');
+        setOwnerUserId(q.userId ?? '');
         setDocumentType(q.documentType ?? 'PRESUPUESTO');
         setModalidad(q.modalidad);
         setCurrency(q.currency);
@@ -155,6 +157,7 @@ export function QuoteEditorPage() {
       const payload = buildQuotePayload({
         clientId,
         opportunityId,
+        ownerUserId,
         documentType,
         modalidad,
         currency,
@@ -293,6 +296,9 @@ export function QuoteEditorPage() {
         isPrivileged={isPrivileged}
         referenceMarkupPct={referenceMarkupPct}
         onChangeReferenceMarkupPct={setReferenceMarkupPct}
+        ownerUserId={ownerUserId}
+        owners={owners}
+        onChangeOwnerUserId={setOwnerUserId}
       />
 
       <QuoteItemAdderPanel

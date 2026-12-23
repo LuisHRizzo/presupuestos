@@ -164,6 +164,16 @@ export async function createQuote(req, res) {
       }
     }
 
+    let ownerUserId = req.user.id;
+    if (canViewRealCosts(req.user.role) && data.userId) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { id: true },
+      });
+      if (!targetUser) return res.status(404).json({ error: 'Usuario responsable no encontrado.' });
+      ownerUserId = targetUser.id;
+    }
+
     const referenceMarkupPct =
       canViewRealCosts(req.user.role) && data.referenceMarkupPct !== undefined
         ? data.referenceMarkupPct
@@ -213,7 +223,7 @@ export async function createQuote(req, res) {
           total: computed.total,
           clientId: data.clientId || null,
           opportunityId: data.opportunityId || null,
-          userId: req.user.id,
+          userId: ownerUserId,
           items: { create: computed.items },
         },
         include: {
@@ -263,6 +273,13 @@ export async function updateQuote(req, res) {
     }
 
     const data = parsed.data;
+    if (canViewRealCosts(req.user.role) && data.userId !== undefined) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { id: true },
+      });
+      if (!targetUser) return res.status(404).json({ error: 'Usuario responsable no encontrado.' });
+    }
     if (data.opportunityId) {
       const opp = await prisma.opportunity.findUnique({ where: { id: data.opportunityId } });
       if (!opp) return res.status(404).json({ error: 'Oportunidad no encontrada.' });
@@ -272,6 +289,7 @@ export async function updateQuote(req, res) {
     }
     const currency = data.currency ?? existing.currency;
     const sellerMarkupPct = data.sellerMarkupPct ?? existing.sellerMarkupPct;
+
     const referenceMarkupPct =
       canViewRealCosts(req.user.role) && data.referenceMarkupPct !== undefined
         ? data.referenceMarkupPct
@@ -316,6 +334,9 @@ export async function updateQuote(req, res) {
         data: {
           ...(data.clientId !== undefined ? { clientId: data.clientId } : {}),
           ...(data.opportunityId !== undefined ? { opportunityId: data.opportunityId } : {}),
+          ...(canViewRealCosts(req.user.role) && data.userId !== undefined
+            ? { userId: data.userId }
+            : {}),
           ...(data.documentType !== undefined ? { documentType: data.documentType } : {}),
           ...(data.modalidad !== undefined ? { modalidad: data.modalidad } : {}),
           currency,

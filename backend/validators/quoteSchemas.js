@@ -26,6 +26,7 @@ export const quoteItemInputSchema = z.object({
 export const createQuoteSchema = z.object({
   clientId: z.coerce.number().int().positive().nullable().optional(),
   opportunityId: z.coerce.number().int().positive().nullable().optional(),
+  userId: z.coerce.number().int().positive().optional(),
   documentType: z.enum(DOCUMENT_TYPES).default('PRESUPUESTO'),
   modalidad: z.enum(SALE_MODES).default('IOTEC'),
   currency: z.enum(CURRENCIES).default('USD'),
