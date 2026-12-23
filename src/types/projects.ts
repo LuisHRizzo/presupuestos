@@ -224,6 +224,7 @@ export interface DeliveryNote {
   signedAttachmentName: string | null;
   signedAttachmentMime: string | null;
   signedAt: string | null;
+  dolibarrDocSyncedAt?: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
   createdById: number;

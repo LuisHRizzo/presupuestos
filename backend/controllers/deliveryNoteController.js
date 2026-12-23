@@ -10,6 +10,8 @@ import {
   resolveSafeAttachmentPath,
   saveAttachmentBuffer,
 } from '../lib/attachmentStorage.js';
+import { getDolibarrCredentials } from '../services/dolibarr/client.js';
+import { pushDeliveryNoteAttachmentToDolibarr } from '../services/dolibarr/documents.js';
 import {
   aggregateDeliveredByMaterial,
   buildDeliveryNoteItemsPayload,
@@ -306,7 +308,9 @@ export async function uploadDeliveryNoteAttachment(req, res) {
       where: { id: noteId },
       include: {
         project: {
-          include: {
+          select: {
+            id: true,
+            dolibarrId: true,
             tasks: { select: { assigneeId: true } },
             commissions: { select: { userId: true } },
           },
@@ -326,13 +330,14 @@ export async function uploadDeliveryNoteAttachment(req, res) {
     const saved = await saveAttachmentBuffer('delivery-notes', existing.id, req.file);
     if (existing.signedAttachmentPath) await deleteAttachmentFile(existing.signedAttachmentPath);
 
-    const updated = await prisma.deliveryNote.update({
+    let updated = await prisma.deliveryNote.update({
       where: { id: existing.id },
       data: {
         signedAttachmentPath: saved.attachmentPath,
         signedAttachmentName: saved.attachmentName,
         signedAttachmentMime: saved.attachmentMime,
         signedAt: new Date(),
+        dolibarrDocSyncedAt: null,
         status: 'FIRMADO',
       },
       include: {
@@ -341,7 +346,29 @@ export async function uploadDeliveryNoteAttachment(req, res) {
       },
     });
 
-    res.json(updated);
+    let dolibarrDocWarning = null;
+    try {
+      if (existing.project?.dolibarrId) {
+        const creds = await getDolibarrCredentials();
+        if (creds?.apiKey) {
+          await pushDeliveryNoteAttachmentToDolibarr({
+            ...updated,
+            project: existing.project,
+          });
+          updated = await prisma.deliveryNote.findUnique({
+            where: { id: existing.id },
+            include: {
+              createdBy: { select: { id: true, nombre: true } },
+              items: { orderBy: { id: 'asc' } },
+            },
+          });
+        }
+      }
+    } catch (err) {
+      dolibarrDocWarning = err.message;
+    }
+
+    res.json({ ...updated, ...(dolibarrDocWarning ? { dolibarrDocWarning } : {}) });
     await logAudit(req, {
       action: 'UPDATE',
       entityType: 'DELIVERY_NOTE',
@@ -352,6 +379,49 @@ export async function uploadDeliveryNoteAttachment(req, res) {
     });
   } catch (error) {
     res.status(400).json({ error: error.message });
+  }
+}
+
+export async function syncDeliveryNoteToDolibarr(req, res) {
+  try {
+    const noteId = parseInt(req.params.noteId, 10);
+    if (Number.isNaN(noteId)) return res.status(400).json({ error: 'ID inválido.' });
+
+    const note = await prisma.deliveryNote.findUnique({
+      where: { id: noteId },
+      include: {
+        project: {
+          select: {
+            id: true,
+            dolibarrId: true,
+            tasks: { select: { assigneeId: true } },
+            commissions: { select: { userId: true } },
+          },
+        },
+      },
+    });
+    if (!note) return res.status(404).json({ error: 'Remito no encontrado.' });
+    if (!canViewRealCosts(req.user.role) && !canAccessProject(note.project, req.user)) {
+      return res.status(403).json({ error: 'No tenés permisos sobre este remito.' });
+    }
+    if (note.status === 'ANULADO') {
+      return res.status(400).json({ error: 'No podés sincronizar un remito anulado.' });
+    }
+    if (!note.signedAttachmentPath) {
+      return res
+        .status(400)
+        .json({ error: 'Subí la copia firmada del remito antes de enviarlo a Dolibarr.' });
+    }
+    if (!note.project?.dolibarrId) {
+      return res
+        .status(400)
+        .json({ error: 'El proyecto todavía no está sincronizado con Dolibarr.' });
+    }
+
+    const result = await pushDeliveryNoteAttachmentToDolibarr(note);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 }
 

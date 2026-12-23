@@ -56,6 +56,7 @@ import {
   cancelDeliveryNote,
   uploadDeliveryNoteAttachment,
   getDeliveryNoteAttachment,
+  syncDeliveryNoteToDolibarr,
 } from '../controllers/deliveryNoteController.js';
 import { attachmentUpload } from '../lib/attachmentStorage.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
@@ -114,6 +115,7 @@ export function registerProjectFinanceRoutes(app) {
     uploadDeliveryNoteAttachment,
   );
   app.get('/api/delivery-notes/:noteId/attachment', requireAuth, getDeliveryNoteAttachment);
+  app.post('/api/delivery-notes/:noteId/sync-dolibarr', requireAuth, syncDeliveryNoteToDolibarr);
 
   // Contabilidad, impuestos y abonos
   app.get('/api/finance/overview', requireAuth, requireRole('ADMIN', 'PM'), getFinanceOverview);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, ExternalLink, FileCheck2, Paperclip } from 'lucide-react';
+import { Ban, ExternalLink, FileCheck2, Paperclip, RefreshCw } from 'lucide-react';
 import { api } from '../../lib/api';
 import { openDeliveryNoteAttachment, uploadDeliveryNoteAttachment } from '../../lib/attachments';
 import { formatDate } from '../../lib/format';
@@ -27,6 +27,7 @@ export function ProjectDeliveryNotesList({
   onError,
 }: ProjectDeliveryNotesListProps) {
   const [uploadingId, setUploadingId] = useState<number | null>(null);
+  const [syncingId, setSyncingId] = useState<number | null>(null);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
 
   const handleUploadSigned = async (noteId: number, file: File | null) => {
@@ -34,12 +35,30 @@ export function ProjectDeliveryNotesList({
     setUploadingId(noteId);
     onError('');
     try {
-      await uploadDeliveryNoteAttachment(noteId, file);
+      const res = (await uploadDeliveryNoteAttachment(noteId, file)) as {
+        dolibarrDocWarning?: string;
+      };
+      if (res?.dolibarrDocWarning) {
+        onError(`Copia firmada guardada, pero Dolibarr devolvió: ${res.dolibarrDocWarning}`);
+      }
       await onReload();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Error subiendo copia firmada');
     } finally {
       setUploadingId(null);
+    }
+  };
+
+  const handleSyncDolibarr = async (noteId: number) => {
+    setSyncingId(noteId);
+    onError('');
+    try {
+      await api.post(`/api/delivery-notes/${noteId}/sync-dolibarr`, {});
+      await onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error sincronizando remito con Dolibarr');
+    } finally {
+      setSyncingId(null);
     }
   };
 
@@ -92,7 +111,14 @@ export function ProjectDeliveryNotesList({
                 return (
                   <tr key={n.id} className="hover:bg-slate-50/60">
                     <td className="px-4 py-3">
-                      <div className="font-mono font-bold text-[#071A2B]">{n.numero}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-bold text-[#071A2B]">{n.numero}</span>
+                        {n.dolibarrDocSyncedAt && (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            Dolibarr OK
+                          </span>
+                        )}
+                      </div>
                       {n.createdBy && (
                         <div className="text-[10px] text-slate-400">Por {n.createdBy.nombre}</div>
                       )}
@@ -136,6 +162,19 @@ export function ProjectDeliveryNotesList({
                             className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50"
                           >
                             <FileCheck2 className="h-4 w-4" />
+                          </button>
+                        )}
+                        {n.signedAttachmentName && n.status !== 'ANULADO' && (
+                          <button
+                            type="button"
+                            disabled={syncingId === n.id}
+                            onClick={() => handleSyncDolibarr(n.id)}
+                            title="Sincronizar remito firmado con Dolibarr"
+                            className="rounded p-1.5 text-slate-500 hover:bg-sky-50 hover:text-[#29A8DC] disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-4 w-4 ${syncingId === n.id ? 'animate-spin' : ''}`}
+                            />
                           </button>
                         )}
                         {n.status !== 'ANULADO' && (

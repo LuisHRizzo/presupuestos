@@ -212,3 +212,33 @@ export async function pushExpenseAttachmentToDolibarr(expense) {
 
   return { synced: true, modulepart: 'project', ref };
 }
+
+export async function pushDeliveryNoteAttachmentToDolibarr(note) {
+  if (!note?.project?.dolibarrId || !note?.signedAttachmentPath) {
+    return {
+      synced: false,
+      reason: 'El proyecto no está en Dolibarr o el remito no tiene copia firmada.',
+    };
+  }
+
+  const dolibarrProj = await dolibarrRequest(`/projects/${note.project.dolibarrId}`);
+  const ref = dolibarrProj?.ref;
+  if (!ref) throw new Error('No se pudo obtener la referencia del proyecto en Dolibarr.');
+
+  const absPath = resolveSafeAttachmentPath(note.signedAttachmentPath);
+  const buffer = await fs.readFile(absPath);
+
+  await uploadDocumentToDolibarr({
+    modulepart: 'project',
+    ref,
+    filename: `remito-${note.numero}-${note.signedAttachmentName || 'firmado.pdf'}`,
+    buffer,
+  });
+
+  await prisma.deliveryNote.update({
+    where: { id: note.id },
+    data: { dolibarrDocSyncedAt: new Date() },
+  });
+
+  return { synced: true, modulepart: 'project', ref };
+}

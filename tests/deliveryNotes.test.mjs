@@ -4,6 +4,7 @@ import {
   buildDeliveryNoteItemsPayload,
   resolveNextMaterialStatus,
 } from '../backend/lib/deliveryNoteHelpers.js';
+import { pushDeliveryNoteAttachmentToDolibarr } from '../backend/services/dolibarr/documents.js';
 
 describe('aggregateDeliveredByMaterial', () => {
   it('sums delivered quantities excluding ANULADO notes', () => {
@@ -74,5 +75,25 @@ describe('resolveNextMaterialStatus', () => {
     expect(resolveNextMaterialStatus('PENDIENTE', 5, 5)).toBe('ENTREGADO');
     expect(resolveNextMaterialStatus('EN_DEPOSITO', 5, 2)).toBe('EN_OBRA');
     expect(resolveNextMaterialStatus('ENTREGADO', 5, 0)).toBe('EN_DEPOSITO');
+  });
+});
+
+describe('pushDeliveryNoteAttachmentToDolibarr', () => {
+  it('returns synced: false when project has no dolibarrId or note has no signed attachment', async () => {
+    const noProj = await pushDeliveryNoteAttachmentToDolibarr({
+      id: 1,
+      numero: 'REM-2026-0001',
+      signedAttachmentPath: 'delivery-notes/1.pdf',
+      project: { dolibarrId: null },
+    });
+    expect(noProj.synced).toBe(false);
+
+    const noFile = await pushDeliveryNoteAttachmentToDolibarr({
+      id: 1,
+      numero: 'REM-2026-0001',
+      signedAttachmentPath: null,
+      project: { dolibarrId: 12 },
+    });
+    expect(noFile.synced).toBe(false);
   });
 });

@@ -646,6 +646,7 @@ model DeliveryNote {
   signedAttachmentName String?
   signedAttachmentMime String?
   signedAt             DateTime?
+  dolibarrDocSyncedAt  DateTime?
   cancelledAt          DateTime?
   cancelReason         String?
   createdById          Int
