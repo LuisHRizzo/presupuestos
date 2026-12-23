@@ -1,8 +1,17 @@
-import React, { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { PackageCheck, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { MATERIAL_STATUS_META } from '../../lib/format';
-import type { MaterialStatus, ProjectDetail, Supplier } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+import { DeliveryNoteModal } from './DeliveryNoteModal';
+import { ProjectDeliveryNotesList } from './ProjectDeliveryNotesList';
+import type {
+  DeliveryNote,
+  MaterialStatus,
+  ProjectDeliveryNotesResponse,
+  ProjectDetail,
+  Supplier,
+} from '../../types';
 
 interface ProjectMaterialsTabProps {
   project: ProjectDetail;
@@ -19,10 +28,38 @@ export function ProjectMaterialsTab({
   onReload,
   onError,
 }: ProjectMaterialsTabProps) {
+  const { user } = useAuth();
   const [matDesc, setMatDesc] = useState('');
   const [matCode, setMatCode] = useState('');
   const [matQty, setMatQty] = useState('1');
   const [matSupplierId, setMatSupplierId] = useState<number | ''>('');
+  const [deliveryNotes, setDeliveryNotes] = useState<DeliveryNote[]>([]);
+  const [deliveredByMaterialId, setDeliveredByMaterialId] = useState<Record<number, number>>({});
+  const [showRemitoModal, setShowRemitoModal] = useState(false);
+
+  const loadDeliveryNotes = useCallback(async () => {
+    try {
+      const res = await api.get<ProjectDeliveryNotesResponse>(
+        `/api/projects/${project.id}/delivery-notes`,
+      );
+      setDeliveryNotes(res.items || []);
+      setDeliveredByMaterialId(res.deliveredByMaterialId || {});
+    } catch {
+      // Mantiene lista vacía si aún no hay permisos o falla transitoriamente
+    }
+  }, [project.id]);
+
+  useEffect(() => {
+    loadDeliveryNotes();
+  }, [loadDeliveryNotes]);
+
+  const reloadAll = async () => {
+    await Promise.all([onReload(), loadDeliveryNotes()]);
+  };
+
+  const hasPendingMaterials = project.materials.some(
+    (m) => m.cantidad - Number(deliveredByMaterialId[m.id] || 0) > 0,
+  );
 
   const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +101,26 @@ export function ProjectMaterialsTab({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs text-slate-500">
+          Registrá materiales del proyecto y emití remitos de entrega totales o parciales por fecha.
+        </div>
+        <button
+          type="button"
+          disabled={!hasPendingMaterials}
+          onClick={() => setShowRemitoModal(true)}
+          title={
+            hasPendingMaterials
+              ? 'Armar nuevo remito de entrega'
+              : 'No hay materiales con saldo pendiente para entregar'
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#071A2B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0C3A5E] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <PackageCheck className="h-4 w-4 text-[#29A8DC]" />
+          Nuevo Remito
+        </button>
+      </div>
+
       {isPrivileged && (
         <form
           onSubmit={handleAddMaterial}
@@ -121,6 +178,7 @@ export function ProjectMaterialsTab({
                 <th className="px-4 py-3">Código</th>
                 <th className="px-4 py-3">Material / Equipo</th>
                 <th className="px-4 py-3 text-center">Cant.</th>
+                <th className="px-4 py-3 text-center">Entregado / Pend.</th>
                 <th className="px-4 py-3">Proveedor</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3 text-right">Acciones</th>
@@ -129,77 +187,112 @@ export function ProjectMaterialsTab({
             <tbody className="divide-y divide-slate-100">
               {project.materials.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                     Sin materiales cargados.
                   </td>
                 </tr>
               ) : (
-                project.materials.map((m) => (
-                  <tr key={m.id}>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                      {m.codigo || '-'}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-[#112240]">{m.descripcion}</td>
-                    <td className="px-4 py-3 text-center">
-                      {m.cantidad} {m.unidad || ''}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {isPrivileged ? (
+                project.materials.map((m) => {
+                  const delivered = Number(deliveredByMaterialId[m.id] || 0);
+                  const pending = Math.max(m.cantidad - delivered, 0);
+                  return (
+                    <tr key={m.id}>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                        {m.codigo || '-'}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[#112240]">{m.descripcion}</td>
+                      <td className="px-4 py-3 text-center">
+                        {m.cantidad} {m.unidad || ''}
+                      </td>
+                      <td className="px-4 py-3 text-center text-xs">
+                        <span className="font-semibold text-emerald-700">{delivered}</span>
+                        <span className="mx-1 text-slate-300">/</span>
+                        <span
+                          className={
+                            pending > 0 ? 'font-semibold text-[#0C3A5E]' : 'text-slate-400'
+                          }
+                        >
+                          {pending}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {isPrivileged ? (
+                          <select
+                            value={m.supplierId ?? ''}
+                            onChange={(e) =>
+                              handleMaterialPatch(m.id, {
+                                supplierId: e.target.value ? Number(e.target.value) : null,
+                              })
+                            }
+                            className="rounded border border-slate-200 px-2 py-1 text-xs"
+                          >
+                            <option value="">Sin proveedor</option>
+                            {suppliers.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          m.supplier?.nombre || '-'
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <select
-                          value={m.supplierId ?? ''}
+                          value={m.status}
                           onChange={(e) =>
                             handleMaterialPatch(m.id, {
-                              supplierId: e.target.value ? Number(e.target.value) : null,
+                              status: e.target.value as MaterialStatus,
                             })
                           }
-                          className="rounded border border-slate-200 px-2 py-1 text-xs"
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold"
                         >
-                          <option value="">Sin proveedor</option>
-                          {suppliers.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.nombre}
+                          {Object.entries(MATERIAL_STATUS_META).map(([key, meta]) => (
+                            <option key={key} value={key}>
+                              {meta.label}
                             </option>
                           ))}
                         </select>
-                      ) : (
-                        m.supplier?.nombre || '-'
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={m.status}
-                        onChange={(e) =>
-                          handleMaterialPatch(m.id, {
-                            status: e.target.value as MaterialStatus,
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold"
-                      >
-                        {Object.entries(MATERIAL_STATUS_META).map(([key, meta]) => (
-                          <option key={key} value={key}>
-                            {meta.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {isPrivileged && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMaterial(m.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {isPrivileged && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMaterial(m.id)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <ProjectDeliveryNotesList
+        projectId={project.id}
+        notes={deliveryNotes}
+        isPrivileged={isPrivileged}
+        onReload={reloadAll}
+        onError={onError}
+      />
+
+      <DeliveryNoteModal
+        open={showRemitoModal}
+        project={project}
+        deliveredByMaterialId={deliveredByMaterialId}
+        defaultDeliveredBy={user?.nombre || ''}
+        onClose={() => setShowRemitoModal(false)}
+        onCreated={async () => {
+          await reloadAll();
+        }}
+        onError={onError}
+      />
     </div>
   );
 }

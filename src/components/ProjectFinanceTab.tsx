@@ -37,6 +37,7 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
   const [dirFilter, setDirFilter] = useState<'' | InvoiceDirection>('');
 
   const [showInvModal, setShowInvModal] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<ProjectInvoice | null>(null);
   const [showEntryWizard, setShowEntryWizard] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState<ProjectInvoice | null>(null);
   const [showSubModal, setShowSubModal] = useState(false);
@@ -173,7 +174,10 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
             </select>
             <button
               type="button"
-              onClick={() => setShowInvModal(true)}
+              onClick={() => {
+                setEditingInvoice(null);
+                setShowInvModal(true);
+              }}
               className="inline-flex items-center gap-1 rounded-lg bg-[#29A8DC] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2295c4]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -198,6 +202,10 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
         <FinanceInvoicesSection
           invoices={filteredInvoices}
           clientName={data.project.client.nombre}
+          onEditInvoice={(inv) => {
+            setEditingInvoice(inv);
+            setShowInvModal(true);
+          }}
           onOpenPayModal={setPayModalInvoice}
           onRequestDelete={(inv) => {
             setDeleteInvError('');
@@ -233,7 +241,11 @@ export function ProjectFinanceTab({ projectId, suppliers, onRatesUpdated }: Prop
         projectId={projectId}
         suppliers={suppliers}
         defaultUsdRate={data.defaultUsdRate}
-        onClose={() => setShowInvModal(false)}
+        invoice={editingInvoice}
+        onClose={() => {
+          setShowInvModal(false);
+          setEditingInvoice(null);
+        }}
         onSaved={loadFinance}
         onError={setError}
       />

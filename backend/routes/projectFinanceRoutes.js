@@ -49,6 +49,14 @@ import {
   downloadExpenseAttachment,
   deleteExpenseAttachment,
 } from '../controllers/financeAttachmentController.js';
+import {
+  listProjectDeliveryNotes,
+  getDeliveryNote,
+  createDeliveryNote,
+  cancelDeliveryNote,
+  uploadDeliveryNoteAttachment,
+  getDeliveryNoteAttachment,
+} from '../controllers/deliveryNoteController.js';
 import { attachmentUpload } from '../lib/attachmentStorage.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 
@@ -88,6 +96,24 @@ export function registerProjectFinanceRoutes(app) {
   app.post('/api/projects/:id/materials', requireAuth, requireRole('ADMIN', 'PM'), createMaterial);
   app.patch('/api/materials/:materialId', requireAuth, updateMaterial);
   app.delete('/api/materials/:materialId', requireAuth, requireRole('ADMIN', 'PM'), deleteMaterial);
+
+  // Remitos de entrega de materiales
+  app.get('/api/projects/:id/delivery-notes', requireAuth, listProjectDeliveryNotes);
+  app.post('/api/projects/:id/delivery-notes', requireAuth, createDeliveryNote);
+  app.get('/api/delivery-notes/:noteId', requireAuth, getDeliveryNote);
+  app.patch(
+    '/api/delivery-notes/:noteId/cancel',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    cancelDeliveryNote,
+  );
+  app.post(
+    '/api/delivery-notes/:noteId/attachment',
+    requireAuth,
+    attachmentUpload.single('file'),
+    uploadDeliveryNoteAttachment,
+  );
+  app.get('/api/delivery-notes/:noteId/attachment', requireAuth, getDeliveryNoteAttachment);
 
   // Contabilidad, impuestos y abonos
   app.get('/api/finance/overview', requireAuth, requireRole('ADMIN', 'PM'), getFinanceOverview);

@@ -15,6 +15,7 @@ import { PublicQuotePage } from './pages/PublicQuotePage';
 import { PipelinePage } from './pages/PipelinePage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
+import { DeliveryNotePrintPage } from './pages/DeliveryNotePrintPage';
 import { FinancePage } from './pages/FinancePage';
 import { AuditPage } from './pages/AuditPage';
 
@@ -47,6 +48,14 @@ export function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/p/:shareToken" element={<PublicQuotePage />} />
+          <Route
+            path="/projects/:id/remitos/:remitoId"
+            element={
+              <ProtectedRoute>
+                <DeliveryNotePrintPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/"

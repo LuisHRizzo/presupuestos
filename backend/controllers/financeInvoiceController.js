@@ -5,6 +5,69 @@ import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/secur
 import { createInvoiceSchema, updateInvoiceSchema } from '../lib/financeHelpers.js';
 import { pushInvoiceToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
+function computeInvoiceFinancials(d, existing = null) {
+  const hasBreakdown = d.ivaBreakdown !== undefined;
+  const rawBreakdown = hasBreakdown
+    ? Array.isArray(d.ivaBreakdown)
+      ? d.ivaBreakdown.filter((row) => Number(row.netAmount) > 0)
+      : []
+    : Array.isArray(existing?.ivaBreakdown)
+      ? existing.ivaBreakdown.filter((row) => Number(row.netAmount) > 0)
+      : [];
+
+  const normalizedBreakdown = rawBreakdown.map((row) => {
+    const net = round2(row.netAmount);
+    const ratePct = round2(row.ratePct);
+    return { ratePct, netAmount: net, ivaAmount: round2(net * (ratePct / 100)) };
+  });
+
+  const baseNet = d.netAmount ?? existing?.netAmount ?? 0;
+  const baseRate = d.ivaRatePct ?? existing?.ivaRatePct ?? 21;
+  const netAmount =
+    normalizedBreakdown.length > 0
+      ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.netAmount, 0))
+      : round2(baseNet);
+  const ivaAmount =
+    normalizedBreakdown.length > 0
+      ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.ivaAmount, 0))
+      : d.ivaAmount !== undefined
+        ? round2(d.ivaAmount)
+        : round2(netAmount * (baseRate / 100));
+  const ivaRatePct =
+    normalizedBreakdown.length === 1
+      ? normalizedBreakdown[0].ratePct
+      : normalizedBreakdown.length > 1
+        ? netAmount > 0
+          ? round2((ivaAmount / netAmount) * 100)
+          : 0
+        : round2(baseRate);
+
+  const retencionesIva = round2(d.retencionesIva ?? existing?.retencionesIva ?? 0);
+  const percepcionesIva = round2(d.percepcionesIva ?? existing?.percepcionesIva ?? 0);
+  const retencionesIibb = round2(d.retencionesIibb ?? existing?.retencionesIibb ?? 0);
+  const percepcionesIibb = round2(d.percepcionesIibb ?? existing?.percepcionesIibb ?? 0);
+  const retencionesGanancias = round2(
+    d.retencionesGanancias ?? existing?.retencionesGanancias ?? 0,
+  );
+  const totalAmount =
+    d.totalAmount !== undefined
+      ? round2(d.totalAmount)
+      : round2(netAmount + ivaAmount + percepcionesIva + percepcionesIibb);
+
+  return {
+    normalizedBreakdown,
+    netAmount,
+    ivaRatePct,
+    ivaAmount,
+    retencionesIva,
+    percepcionesIva,
+    retencionesIibb,
+    percepcionesIibb,
+    retencionesGanancias,
+    totalAmount,
+  };
+}
+
 export async function createInvoice(req, res) {
   try {
     const projectId = parseInt(req.params.id, 10);
@@ -17,41 +80,11 @@ export async function createInvoice(req, res) {
     }
 
     const d = parsed.data;
-    const rawBreakdown = Array.isArray(d.ivaBreakdown)
-      ? d.ivaBreakdown.filter((row) => Number(row.netAmount) > 0)
-      : [];
-    const normalizedBreakdown = rawBreakdown.map((row) => {
-      const net = round2(row.netAmount);
-      const ratePct = round2(row.ratePct);
-      return { ratePct, netAmount: net, ivaAmount: round2(net * (ratePct / 100)) };
-    });
-
-    const netAmount =
-      normalizedBreakdown.length > 0
-        ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.netAmount, 0))
-        : round2(d.netAmount);
-    const ivaAmount =
-      normalizedBreakdown.length > 0
-        ? round2(normalizedBreakdown.reduce((acc, r) => acc + r.ivaAmount, 0))
-        : d.ivaAmount !== undefined
-          ? round2(d.ivaAmount)
-          : round2(netAmount * (d.ivaRatePct / 100));
-    const ivaRatePct =
-      normalizedBreakdown.length === 1
-        ? normalizedBreakdown[0].ratePct
-        : normalizedBreakdown.length > 1
-          ? netAmount > 0
-            ? round2((ivaAmount / netAmount) * 100)
-            : 0
-          : round2(d.ivaRatePct);
-    const totalAmount =
-      d.totalAmount !== undefined
-        ? round2(d.totalAmount)
-        : round2(netAmount + ivaAmount + d.percepcionesIva + d.percepcionesIibb);
+    const fin = computeInvoiceFinancials(d);
 
     const breakdownNote =
-      normalizedBreakdown.length > 1
-        ? `IVA mixto: ${normalizedBreakdown
+      fin.normalizedBreakdown.length > 1
+        ? `IVA mixto: ${fin.normalizedBreakdown
             .map((r) => `${r.ratePct}% s/${r.netAmount} = ${r.ivaAmount}`)
             .join(' | ')}`
         : '';
@@ -72,16 +105,16 @@ export async function createInvoice(req, res) {
         counterpartyName: d.counterpartyName || null,
         currency: d.currency,
         exchangeRate: d.exchangeRate,
-        netAmount,
-        ivaRatePct,
-        ivaAmount,
-        ivaBreakdown: normalizedBreakdown.length > 0 ? normalizedBreakdown : undefined,
-        retencionesIva: round2(d.retencionesIva),
-        percepcionesIva: round2(d.percepcionesIva),
-        retencionesIibb: round2(d.retencionesIibb),
-        percepcionesIibb: round2(d.percepcionesIibb),
-        retencionesGanancias: round2(d.retencionesGanancias),
-        totalAmount,
+        netAmount: fin.netAmount,
+        ivaRatePct: fin.ivaRatePct,
+        ivaAmount: fin.ivaAmount,
+        ivaBreakdown: fin.normalizedBreakdown.length > 0 ? fin.normalizedBreakdown : undefined,
+        retencionesIva: fin.retencionesIva,
+        percepcionesIva: fin.percepcionesIva,
+        retencionesIibb: fin.retencionesIibb,
+        percepcionesIibb: fin.percepcionesIibb,
+        retencionesGanancias: fin.retencionesGanancias,
+        totalAmount: fin.totalAmount,
         notes: mergedNotes,
         userId: req.user.id,
       },
@@ -122,10 +155,31 @@ export async function updateInvoice(req, res) {
     }
 
     const d = parsed.data;
+    const hasFinancialUpdate =
+      d.netAmount !== undefined ||
+      d.ivaRatePct !== undefined ||
+      d.ivaAmount !== undefined ||
+      d.ivaBreakdown !== undefined ||
+      d.retencionesIva !== undefined ||
+      d.percepcionesIva !== undefined ||
+      d.retencionesIibb !== undefined ||
+      d.percepcionesIibb !== undefined ||
+      d.retencionesGanancias !== undefined ||
+      d.totalAmount !== undefined;
+    const fin = hasFinancialUpdate ? computeInvoiceFinancials(d, existing) : null;
+
     const updated = await prisma.$transaction(async (tx) => {
       const inv = await tx.projectInvoice.update({
         where: { id: invoiceId },
         data: {
+          ...(d.direction !== undefined ? { direction: d.direction } : {}),
+          ...(d.invoiceType !== undefined ? { invoiceType: d.invoiceType } : {}),
+          ...(d.supplierId !== undefined ? { supplierId: d.supplierId } : {}),
+          ...(d.counterpartyName !== undefined
+            ? { counterpartyName: d.counterpartyName || null }
+            : {}),
+          ...(d.currency !== undefined ? { currency: d.currency } : {}),
+          ...(d.exchangeRate !== undefined ? { exchangeRate: d.exchangeRate } : {}),
           ...(d.status !== undefined ? { status: d.status } : {}),
           ...(d.paidAt !== undefined ? { paidAt: d.paidAt } : {}),
           ...(d.status === 'PAGADA' && !existing.paidAt && d.paidAt === undefined
@@ -136,6 +190,20 @@ export async function updateInvoice(req, res) {
           ...(d.issueDate !== undefined ? { issueDate: d.issueDate } : {}),
           ...(d.dueDate !== undefined ? { dueDate: d.dueDate } : {}),
           ...(d.notes !== undefined ? { notes: d.notes || null } : {}),
+          ...(fin
+            ? {
+                netAmount: fin.netAmount,
+                ivaRatePct: fin.ivaRatePct,
+                ivaAmount: fin.ivaAmount,
+                ivaBreakdown: fin.normalizedBreakdown.length > 0 ? fin.normalizedBreakdown : null,
+                retencionesIva: fin.retencionesIva,
+                percepcionesIva: fin.percepcionesIva,
+                retencionesIibb: fin.retencionesIibb,
+                percepcionesIibb: fin.percepcionesIibb,
+                retencionesGanancias: fin.retencionesGanancias,
+                totalAmount: fin.totalAmount,
+              }
+            : {}),
         },
         include: {
           supplier: { select: { id: true, nombre: true } },
@@ -154,6 +222,7 @@ export async function updateInvoice(req, res) {
     });
 
     res.json(updated);
+    runAutoSyncToDolibarr(`invoice:${updated.id}`, () => pushInvoiceToDolibarr(updated.id));
     await logAudit(req, {
       action: d.status === 'PAGADA' ? 'PAYMENT' : 'UPDATE',
       entityType: 'INVOICE',

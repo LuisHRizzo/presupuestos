@@ -88,7 +88,6 @@ export function QuoteItemsTable({
                       <input
                         type="number"
                         min="0"
-                        max="300"
                         step="0.5"
                         placeholder={String(referenceMarkupPct)}
                         value={line.referenceMarkupPct ?? ''}

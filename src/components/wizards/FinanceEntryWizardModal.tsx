@@ -126,7 +126,7 @@ export function FinanceEntryWizardModal({
             number: invoiceForm.number.trim(),
             issueDate: date,
             status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
-            paidAt: invoiceForm.alreadyPaid ? date : null,
+            paidAt: invoiceForm.alreadyPaid ? new Date().toLocaleDateString('en-CA') : null,
             supplierId:
               mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
             currency,

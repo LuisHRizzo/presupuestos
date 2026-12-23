@@ -23,6 +23,7 @@ const createProductSchema = z.object({
   precioPmp: z.coerce.number().min(0).optional().nullable(),
   iva: z.coerce.number().min(0).max(100).default(21),
   stockTotal: z.coerce.number().int().min(0).default(0),
+  upsert: z.boolean().optional(),
 });
 
 const updateProductSchema = createProductSchema.partial().extend({
@@ -110,7 +111,7 @@ export async function listProducts(req, res) {
         take: pageSize,
       }),
       prisma.product.findMany({
-        where: { activo: true, proveedor: { not: null } },
+        where: { activo: true, proveedor: { not: '' } },
         distinct: ['proveedor'],
         select: { proveedor: true },
         orderBy: { proveedor: 'asc' },
@@ -214,14 +215,63 @@ export async function createProduct(req, res) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
     }
 
+    const { upsert, ...productInput } = parsed.data;
     const batch = await getOrCreateManualBatch(req.user.id);
     const { refPct, staleDays } = await getPricingConfig();
-    const resolvedProvider = parsed.data.proveedor || 'MANUAL';
+    const resolvedProvider = (productInput.proveedor || 'MANUAL').trim() || 'MANUAL';
     await ensureSupplierExists(resolvedProvider);
+
+    if (upsert) {
+      const existing = await prisma.product.findUnique({
+        where: {
+          codigo_proveedor: {
+            codigo: productInput.codigo,
+            proveedor: resolvedProvider,
+          },
+        },
+        select: { id: true },
+      });
+
+      const sharedData = {
+        descripcion: productInput.descripcion,
+        marca: productInput.marca ?? null,
+        categoria: productInput.categoria ?? null,
+        proveedor: resolvedProvider,
+        costoBaseUsd: productInput.costoBaseUsd,
+        precioGremio: productInput.precioGremio ?? null,
+        precioPmp: productInput.precioPmp ?? null,
+        iva: productInput.iva,
+        stockTotal: productInput.stockTotal,
+        activo: true,
+        priceUpdatedAt: new Date(),
+        importBatchId: batch.id,
+      };
+
+      const product = await prisma.product.upsert({
+        where: {
+          codigo_proveedor: {
+            codigo: productInput.codigo,
+            proveedor: resolvedProvider,
+          },
+        },
+        update: sharedData,
+        create: {
+          codigo: productInput.codigo,
+          ...sharedData,
+        },
+      });
+
+      res.status(existing ? 200 : 201).json({
+        ...sanitizeProductForRole(product, req.user.role, refPct, staleDays),
+        upsertedAction: existing ? 'updated' : 'created',
+      });
+      runAutoSyncToDolibarr(`product:${product.id}`, () => pushProductToDolibarr(product.id));
+      return;
+    }
 
     const product = await prisma.product.create({
       data: {
-        ...parsed.data,
+        ...productInput,
         proveedor: resolvedProvider,
         priceUpdatedAt: new Date(),
         importBatchId: batch.id,
@@ -232,9 +282,10 @@ export async function createProduct(req, res) {
     runAutoSyncToDolibarr(`product:${product.id}`, () => pushProductToDolibarr(product.id));
   } catch (error) {
     if (error.code === 'P2002') {
-      return res
-        .status(409)
-        .json({ error: `Ya existe un producto con código "${req.body.codigo}"` });
+      const prov = (req.body?.proveedor || 'MANUAL').trim() || 'MANUAL';
+      return res.status(409).json({
+        error: `Ya existe un producto con código "${req.body.codigo}" para el proveedor "${prov}"`,
+      });
     }
     res.status(500).json({ error: error.message });
   }
@@ -255,12 +306,12 @@ export async function updateProduct(req, res) {
     if (!current) return res.status(404).json({ error: 'Producto no encontrado.' });
 
     const { refreshPriceTimestamp, ...updateData } = parsed.data;
-    const priceChanged =
-      updateData.costoBaseUsd !== undefined && updateData.costoBaseUsd !== current.costoBaseUsd;
-
-    if (updateData.proveedor) {
+    if (updateData.proveedor !== undefined) {
+      updateData.proveedor = (updateData.proveedor || 'MANUAL').trim() || 'MANUAL';
       await ensureSupplierExists(updateData.proveedor);
     }
+    const priceChanged =
+      updateData.costoBaseUsd !== undefined && updateData.costoBaseUsd !== current.costoBaseUsd;
 
     const { refPct, staleDays } = await getPricingConfig();
     const product = await prisma.product.update({
@@ -274,7 +325,9 @@ export async function updateProduct(req, res) {
     res.json(sanitizeProductForRole(product, req.user.role, refPct, staleDays));
   } catch (error) {
     if (error.code === 'P2025') return res.status(404).json({ error: 'Producto no encontrado.' });
-    if (error.code === 'P2002') return res.status(409).json({ error: 'Código duplicado.' });
+    if (error.code === 'P2002') {
+      return res.status(409).json({ error: 'Ya existe un producto con ese código y proveedor.' });
+    }
     res.status(500).json({ error: error.message });
   }
 }

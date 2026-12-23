@@ -18,6 +18,7 @@ interface FinanceInvoiceModalProps {
   projectId: number;
   suppliers: Supplier[];
   defaultUsdRate: number;
+  invoice?: ProjectInvoice | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onError: (msg: string) => void;
@@ -28,6 +29,7 @@ export function FinanceInvoiceModal({
   projectId,
   suppliers,
   defaultUsdRate,
+  invoice,
   onClose,
   onSaved,
   onError,
@@ -51,25 +53,74 @@ export function FinanceInvoiceModal({
   const [savingInv, setSavingInv] = useState(false);
 
   useEffect(() => {
+    if (!open) return;
+    if (invoice) {
+      setInvDir(invoice.direction);
+      setInvType(invoice.invoiceType);
+      setInvNumber(invoice.number);
+      setInvIssueDate(invoice.issueDate ? String(invoice.issueDate).slice(0, 10) : '');
+      setInvDueDate(invoice.dueDate ? String(invoice.dueDate).slice(0, 10) : '');
+      setInvSupplierId(invoice.supplierId ?? '');
+      setInvCounterparty(invoice.counterpartyName ?? '');
+      setInvCurrency(invoice.currency);
+      setInvExchangeRate(String(invoice.exchangeRate || defaultUsdRate || 1200));
+      setVatRows(
+        Array.isArray(invoice.ivaBreakdown) && invoice.ivaBreakdown.length > 0
+          ? invoice.ivaBreakdown.map((r, i) => ({
+              id: `edit-${i}`,
+              ratePct: String(r.ratePct),
+              netAmount: String(r.netAmount),
+            }))
+          : [
+              {
+                id: 'edit-0',
+                ratePct: String(invoice.ivaRatePct ?? 21),
+                netAmount: String(invoice.netAmount ?? 0),
+              },
+            ],
+      );
+      setInvRetIva(String(invoice.retencionesIva ?? 0));
+      setInvPerIva(String(invoice.percepcionesIva ?? 0));
+      setInvRetIibb(String(invoice.retencionesIibb ?? 0));
+      setInvPerIibb(String(invoice.percepcionesIibb ?? 0));
+      setInvRetGan(String(invoice.retencionesGanancias ?? 0));
+      setAttachmentFile(null);
+      return;
+    }
+    setInvDir('EMITIDA');
+    setInvType('FACTURA_A');
+    setInvNumber('');
+    setInvIssueDate(new Date().toISOString().slice(0, 10));
+    setInvDueDate('');
+    setInvSupplierId('');
+    setInvCounterparty('');
+    setInvCurrency('ARS');
     setInvExchangeRate(String(defaultUsdRate || 1200));
-  }, [defaultUsdRate]);
+    setVatRows(DEFAULT_VAT_ROWS);
+    setInvRetIva('0');
+    setInvPerIva('0');
+    setInvRetIibb('0');
+    setInvPerIibb('0');
+    setInvRetGan('0');
+    setAttachmentFile(null);
+  }, [open, invoice, defaultUsdRate]);
 
   if (!open) return null;
 
-  const handleCreateInvoice = async (e: React.FormEvent) => {
+  const handleSubmitInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingInv(true);
     onError('');
     try {
       const vatSummary = summarizeVatRows(vatRows);
-      const created = await api.post<ProjectInvoice>(`/api/projects/${projectId}/invoices`, {
+      const payload = {
         direction: invDir,
         invoiceType: invType,
         number: invNumber.trim(),
         issueDate: invIssueDate || undefined,
         dueDate: invDueDate || null,
         supplierId: invDir === 'RECIBIDA' && invSupplierId ? invSupplierId : null,
-        counterpartyName: invCounterparty.trim() || null,
+        counterpartyName: invDir === 'RECIBIDA' ? invCounterparty.trim() || null : null,
         currency: invCurrency,
         exchangeRate: Number(invExchangeRate) || 1200,
         netAmount: vatSummary.netAmount,
@@ -81,19 +132,26 @@ export function FinanceInvoiceModal({
         retencionesIibb: Number(invRetIibb) || 0,
         percepcionesIibb: Number(invPerIibb) || 0,
         retencionesGanancias: Number(invRetGan) || 0,
-        notes: null,
-      });
+      };
+      const saved = invoice
+        ? await api.patch<ProjectInvoice>(`/api/invoices/${invoice.id}`, payload)
+        : await api.post<ProjectInvoice>(`/api/projects/${projectId}/invoices`, {
+            ...payload,
+            notes: null,
+          });
       if (attachmentFile) {
-        await uploadFinanceAttachment('invoices', created.id, attachmentFile);
+        await uploadFinanceAttachment('invoices', saved.id, attachmentFile);
       }
       onClose();
-      setInvNumber('');
-      setVatRows(DEFAULT_VAT_ROWS);
-      setInvCounterparty('');
-      setAttachmentFile(null);
       await onSaved();
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Error registrando factura');
+      onError(
+        err instanceof Error
+          ? err.message
+          : invoice
+            ? 'Error actualizando factura'
+            : 'Error registrando factura',
+      );
     } finally {
       setSavingInv(false);
     }
@@ -103,7 +161,9 @@ export function FinanceInvoiceModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 className="text-lg font-bold text-[#112240]">Registrar Factura</h3>
+          <h3 className="text-lg font-bold text-[#112240]">
+            {invoice ? `Editar Factura ${invoice.number}` : 'Registrar Factura'}
+          </h3>
           <button
             type="button"
             onClick={onClose}
@@ -113,7 +173,7 @@ export function FinanceInvoiceModal({
           </button>
         </div>
 
-        <form onSubmit={handleCreateInvoice} className="mt-4 space-y-3">
+        <form onSubmit={handleSubmitInvoice} className="mt-4 space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600">Dirección</label>
@@ -322,7 +382,7 @@ export function FinanceInvoiceModal({
               disabled={savingInv}
               className="rounded-lg bg-[#29A8DC] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2295c4]"
             >
-              {savingInv ? 'Guardando...' : 'Registrar Factura'}
+              {savingInv ? 'Guardando...' : invoice ? 'Guardar cambios' : 'Registrar Factura'}
             </button>
           </div>
         </form>

@@ -1,7 +1,7 @@
 import prisma from '../../lib/prisma.js';
 import { dolibarrRequest, sanitizeForLatin1, toUnixSeconds } from './client.js';
 import { pushClientToDolibarr, pushSupplierToDolibarr } from './thirdparties.js';
-import { pushInvoiceAttachmentToDolibarr } from './documents.js';
+import { pushInvoiceAttachmentToDolibarr, syncDolibarrInvoicePaymentStatus } from './documents.js';
 
 async function findDolibarrProductByRef(ref) {
   if (!ref) return null;
@@ -188,7 +188,7 @@ export async function pullCatalogFromDolibarr(userId) {
       }
     } else {
       let local = await prisma.product.findUnique({ where: { dolibarrId } });
-      if (!local) local = await prisma.product.findUnique({ where: { codigo } });
+      if (!local) local = await prisma.product.findFirst({ where: { codigo } });
 
       if (local) {
         await prisma.product.update({
@@ -247,9 +247,11 @@ export async function pushInvoiceToDolibarr(invoiceId) {
   if (!invoice || invoice.deletedAt) throw new Error('Factura no encontrada.');
 
   let dolibarrId = invoice.dolibarrId;
+  let remoteDoc = null;
   const projectDolibarrId = invoice.project?.dolibarrId ?? null;
   const dateSec = toUnixSeconds(invoice.issueDate) || Math.floor(Date.now() / 1000);
   const dueSec = toUnixSeconds(invoice.dueDate);
+  const baseEndpoint = invoice.direction === 'EMITIDA' ? '/invoices' : '/supplierinvoices';
 
   const invoiceLines =
     Array.isArray(invoice.ivaBreakdown) && invoice.ivaBreakdown.length > 0
@@ -276,15 +278,18 @@ export async function pushInvoiceToDolibarr(invoiceId) {
     };
 
     if (dolibarrId) {
-      await dolibarrRequest(`/invoices/${dolibarrId}`, { method: 'PUT', body: payload });
+      remoteDoc = await dolibarrRequest(`${baseEndpoint}/${dolibarrId}`);
+      if (Number(remoteDoc?.statut ?? remoteDoc?.status) === 0) {
+        await dolibarrRequest(`${baseEndpoint}/${dolibarrId}`, { method: 'PUT', body: payload });
+      }
     } else {
-      const createdId = await dolibarrRequest('/invoices', { method: 'POST', body: payload });
+      const createdId = await dolibarrRequest(baseEndpoint, { method: 'POST', body: payload });
       dolibarrId = Number(createdId?.id ?? createdId);
       if (!dolibarrId || Number.isNaN(dolibarrId)) {
         throw new Error('Dolibarr no devolvió un ID válido al crear la factura.');
       }
       for (const line of invoiceLines) {
-        await dolibarrRequest(`/invoices/${dolibarrId}/lines`, {
+        await dolibarrRequest(`${baseEndpoint}/${dolibarrId}/lines`, {
           method: 'POST',
           body: {
             desc: sanitizeForLatin1(
@@ -321,9 +326,12 @@ export async function pushInvoiceToDolibarr(invoiceId) {
     };
 
     if (dolibarrId) {
-      await dolibarrRequest(`/supplierinvoices/${dolibarrId}`, { method: 'PUT', body: payload });
+      remoteDoc = await dolibarrRequest(`${baseEndpoint}/${dolibarrId}`);
+      if (Number(remoteDoc?.statut ?? remoteDoc?.status) === 0) {
+        await dolibarrRequest(`${baseEndpoint}/${dolibarrId}`, { method: 'PUT', body: payload });
+      }
     } else {
-      const createdId = await dolibarrRequest('/supplierinvoices', {
+      const createdId = await dolibarrRequest(baseEndpoint, {
         method: 'POST',
         body: payload,
       });
@@ -332,7 +340,7 @@ export async function pushInvoiceToDolibarr(invoiceId) {
         throw new Error('Dolibarr no devolvió un ID válido al crear la factura de proveedor.');
       }
       for (const line of invoiceLines) {
-        await dolibarrRequest(`/supplierinvoices/${dolibarrId}/lines`, {
+        await dolibarrRequest(`${baseEndpoint}/${dolibarrId}/lines`, {
           method: 'POST',
           body: {
             desc: sanitizeForLatin1(
@@ -354,7 +362,11 @@ export async function pushInvoiceToDolibarr(invoiceId) {
   });
 
   let docSynced = false;
+  let docValidated = false;
   let docError = null;
+  let paymentSynced = false;
+  let paymentAction = null;
+  let paymentError = null;
   const freshInv = await prisma.projectInvoice.findUnique({
     where: { id: invoice.id },
     select: { attachmentPath: true, attachmentName: true, attachmentMime: true },
@@ -369,8 +381,30 @@ export async function pushInvoiceToDolibarr(invoiceId) {
         dolibarrId,
       });
       docSynced = Boolean(docRes?.synced);
+      docValidated = Boolean(docRes?.validated);
+      paymentSynced = Boolean(docRes?.paymentSynced);
+      paymentAction = docRes?.paymentAction ?? null;
+      paymentError = docRes?.paymentError ?? null;
     } catch (err) {
       docError = err.message;
+    }
+  }
+
+  if (!docSynced && dolibarrId) {
+    try {
+      const itemEndpoint = `${baseEndpoint}/${dolibarrId}`;
+      const docToSync = remoteDoc || (await dolibarrRequest(itemEndpoint));
+      const payRes = await syncDolibarrInvoicePaymentStatus({
+        endpoint: itemEndpoint,
+        dolibarrDoc: docToSync,
+        invoiceStatus: invoice.status,
+        paymentNotes: invoice.paymentNotes,
+        paidAt: invoice.paidAt,
+      });
+      paymentSynced = payRes.paymentSynced;
+      paymentAction = payRes.action;
+    } catch (err) {
+      paymentError = err.message;
     }
   }
 
@@ -379,7 +413,11 @@ export async function pushInvoiceToDolibarr(invoiceId) {
     direction: invoice.direction,
     dolibarrId,
     docSynced,
+    docValidated,
+    paymentSynced,
+    paymentAction,
     ...(docError ? { docError } : {}),
+    ...(paymentError ? { paymentError } : {}),
   };
 }
 

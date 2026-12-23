@@ -194,3 +194,67 @@ export interface ResourceLoadResponse {
   to: string;
   users: ResourceLoadUser[];
 }
+
+export type DeliveryNoteStatus = 'EMITIDO' | 'FIRMADO' | 'ANULADO';
+
+export interface DeliveryNoteItem {
+  id: number;
+  deliveryNoteId: number;
+  projectMaterialId: number | null;
+  codigo: string | null;
+  descripcion: string;
+  unidad: string | null;
+  quantityOrdered: number;
+  quantityDelivered: number;
+  quantityPendingAfter: number;
+  serialNumbers: string | null;
+}
+
+export interface DeliveryNote {
+  id: number;
+  numero: string;
+  projectId: number;
+  status: DeliveryNoteStatus;
+  deliveryDate: string;
+  deliveryAddress: string | null;
+  recipientName: string | null;
+  recipientDni: string | null;
+  deliveredBy: string | null;
+  notes: string | null;
+  signedAttachmentName: string | null;
+  signedAttachmentMime: string | null;
+  signedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdById: number;
+  createdBy?: { id: number; nombre: string; email?: string };
+  items: DeliveryNoteItem[];
+  createdAt: string;
+}
+
+export interface DeliveryNoteDetail extends DeliveryNote {
+  project: {
+    id: number;
+    code: string;
+    name: string;
+    client: {
+      id: number;
+      nombre: string;
+      cuit: string | null;
+      direccion: string | null;
+      telefono: string | null;
+      email: string | null;
+    };
+  };
+  company: {
+    companyName: string;
+    companyCuit: string;
+    companyAddress: string;
+    companyTagline: string;
+  };
+}
+
+export interface ProjectDeliveryNotesResponse {
+  items: DeliveryNote[];
+  deliveredByMaterialId: Record<number, number>;
+}

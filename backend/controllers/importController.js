@@ -45,6 +45,7 @@ export async function processImport(file, userId = null, options = {}) {
   }
 
   const now = new Date();
+  const resolvedProveedor = String(proveedor || 'GENERICO').trim() || 'GENERICO';
   const errors = [...extracted.errors];
   let productosUpdated = 0;
 
@@ -56,12 +57,17 @@ export async function processImport(file, userId = null, options = {}) {
         await prisma.$transaction(
           chunk.map((p) =>
             prisma.product.upsert({
-              where: { codigo: p.codigo },
+              where: {
+                codigo_proveedor: {
+                  codigo: p.codigo,
+                  proveedor: resolvedProveedor,
+                },
+              },
               update: {
                 descripcion: p.descripcion,
                 marca: p.marca || null,
                 categoria: p.categoria || null,
-                proveedor,
+                proveedor: resolvedProveedor,
                 costoBaseUsd: p.costoBaseUsd ?? 0,
                 precioGremio: p.precioGremio || null,
                 precioPmp: p.precioPmp || null,
@@ -76,7 +82,7 @@ export async function processImport(file, userId = null, options = {}) {
                 descripcion: p.descripcion,
                 marca: p.marca || null,
                 categoria: p.categoria || null,
-                proveedor,
+                proveedor: resolvedProveedor,
                 costoBaseUsd: p.costoBaseUsd ?? 0,
                 precioGremio: p.precioGremio || null,
                 precioPmp: p.precioPmp || null,
@@ -95,12 +101,17 @@ export async function processImport(file, userId = null, options = {}) {
         for (const p of chunk) {
           try {
             await prisma.product.upsert({
-              where: { codigo: p.codigo },
+              where: {
+                codigo_proveedor: {
+                  codigo: p.codigo,
+                  proveedor: resolvedProveedor,
+                },
+              },
               update: {
                 descripcion: p.descripcion,
                 marca: p.marca || null,
                 categoria: p.categoria || null,
-                proveedor,
+                proveedor: resolvedProveedor,
                 costoBaseUsd: p.costoBaseUsd ?? 0,
                 precioGremio: p.precioGremio || null,
                 precioPmp: p.precioPmp || null,
@@ -115,7 +126,7 @@ export async function processImport(file, userId = null, options = {}) {
                 descripcion: p.descripcion,
                 marca: p.marca || null,
                 categoria: p.categoria || null,
-                proveedor,
+                proveedor: resolvedProveedor,
                 costoBaseUsd: p.costoBaseUsd ?? 0,
                 precioGremio: p.precioGremio || null,
                 precioPmp: p.precioPmp || null,

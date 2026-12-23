@@ -5,7 +5,7 @@ import { DEFAULT_OFFER_LETTER_PROMPT, isLlmConfigured } from '../services/offerL
 import { diffFields, logAudit } from '../lib/audit.js';
 
 const updateConfigSchema = z.object({
-  referenceMarkupPct: z.coerce.number().min(0).max(300).optional(),
+  referenceMarkupPct: z.coerce.number().min(0).optional(),
   defaultUsdRate: z.coerce.number().positive('La cotización USD debe ser mayor a 0').optional(),
   companyName: z.string().trim().min(2).max(120).optional(),
   companyTagline: z.string().trim().min(2).max(200).optional(),

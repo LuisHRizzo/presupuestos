@@ -15,7 +15,7 @@ const createUserSchema = z.object({
     .transform((v) => v.toLowerCase()),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
   role: z.enum(ROLES).default('INSTALADOR'),
-  defaultMarkupPct: z.coerce.number().min(0).max(300).default(0),
+  defaultMarkupPct: z.coerce.number().min(0).default(0),
   commissionPct: z.coerce.number().min(0).max(100).default(0),
   commissionOnAllProjects: z.boolean().default(false),
 });
@@ -24,7 +24,7 @@ const updateUserSchema = z.object({
   nombre: z.string().trim().min(2).optional(),
   role: z.enum(ROLES).optional(),
   activo: z.boolean().optional(),
-  defaultMarkupPct: z.coerce.number().min(0).max(300).optional(),
+  defaultMarkupPct: z.coerce.number().min(0).optional(),
   commissionPct: z.coerce.number().min(0).max(100).optional(),
   commissionOnAllProjects: z.boolean().optional(),
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres').optional(),

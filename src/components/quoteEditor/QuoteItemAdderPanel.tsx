@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardPaste, Layers, Plus, Search } from 'lucide-react';
+import { ClipboardPaste, Layers, Pencil, Plus, Search } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatMoney, round2 } from '../../lib/format';
 import { SupplierSelect } from '../SupplierSelect';
@@ -61,6 +61,18 @@ export function QuoteItemAdderPanel({
     return () => clearTimeout(t);
   }, [searchQ]);
 
+  const handlePrefillFromCatalog = (p: Product) => {
+    setExtraCode(p.codigo);
+    setExtraDesc(p.descripcion);
+    setExtraPrice(p.costoBaseUsd !== undefined ? String(p.costoBaseUsd) : '');
+    setExtraBrand(p.marca || '');
+    setExtraProvider(p.proveedor || '');
+    setExtraIva(String(p.iva ?? 21));
+    setExtraSaveToCatalog(true);
+    setSearchQ('');
+    setSearchResults([]);
+  };
+
   const handleAddExtra = async () => {
     const desc = extraDesc.trim();
     const val = parseFloat(extraPrice) || 0;
@@ -71,15 +83,19 @@ export function QuoteItemAdderPanel({
     if (isPrivileged && extraSaveToCatalog) {
       try {
         const autoCode = extraCode.trim() || `MAN-${Date.now().toString().slice(-6)}`;
-        const created = await api.post<Product>('/api/products', {
-          codigo: autoCode,
-          descripcion: desc,
-          marca: extraBrand.trim() || null,
-          proveedor: extraProvider.trim() || 'MANUAL',
-          costoBaseUsd: val,
-          iva: ivaNum,
-          stockTotal: 0,
-        });
+        const created = await api.post<Product & { upsertedAction?: 'created' | 'updated' }>(
+          '/api/products',
+          {
+            codigo: autoCode,
+            descripcion: desc,
+            marca: extraBrand.trim() || null,
+            proveedor: extraProvider.trim() || 'MANUAL',
+            costoBaseUsd: val,
+            iva: ivaNum,
+            stockTotal: 0,
+            upsert: true,
+          },
+        );
 
         onAddExtraLine({
           localId: `P-${created.id}-${Date.now()}`,
@@ -97,7 +113,11 @@ export function QuoteItemAdderPanel({
           cantidad: qty,
         });
         if (extraProvider.trim()) onProviderAdded(extraProvider.trim());
-        onToast(`Ítem "${created.codigo}" guardado en catálogo y agregado`);
+        onToast(
+          created.upsertedAction === 'updated'
+            ? `Ítem "${created.codigo}" (${created.proveedor || 'MANUAL'}) actualizado en catálogo y agregado`
+            : `Ítem "${created.codigo}" (${created.proveedor || 'MANUAL'}) guardado en catálogo y agregado`,
+        );
       } catch (err) {
         onError(err instanceof Error ? err.message : 'Error guardando ítem en catálogo');
         return;
@@ -147,21 +167,25 @@ export function QuoteItemAdderPanel({
           {searchResults.length > 0 && (
             <div className="absolute right-4 left-4 z-20 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
               {searchResults.map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
                   onClick={() => {
                     onAddProduct(p);
                     setSearchQ('');
                     setSearchResults([]);
                   }}
-                  className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-sky-50"
+                  className="flex cursor-pointer items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-sky-50"
                 >
                   <div className="min-w-0 pr-2">
-                    <div className="font-semibold text-[#112240]">
-                      {p.codigo}
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#112240]">
+                      <span>{p.codigo}</span>
+                      {p.proveedor && (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-[#0C3A5E]">
+                          {p.proveedor}
+                        </span>
+                      )}
                       {p.isPriceStale && (
-                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                           ⚠ {p.priceAgeDays}d
                         </span>
                       )}
@@ -171,17 +195,32 @@ export function QuoteItemAdderPanel({
                       {p.marca || '-'} • Stock: {p.stockTotal} • IVA {p.iva}%
                     </div>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <div className="font-bold text-slate-800">
-                      {formatMoney(p.precioReferenciaUsd, 'USD')}
-                    </div>
-                    {isPrivileged && p.costoBaseUsd !== undefined && (
-                      <div className="text-[10px] text-slate-400">
-                        Costo: {formatMoney(p.costoBaseUsd, 'USD')}
+                  <div className="flex shrink-0 items-center gap-2 text-right">
+                    <div>
+                      <div className="font-bold text-slate-800">
+                        {formatMoney(p.precioReferenciaUsd, 'USD')}
                       </div>
+                      {isPrivileged && p.costoBaseUsd !== undefined && (
+                        <div className="text-[10px] text-slate-400">
+                          Costo: {formatMoney(p.costoBaseUsd, 'USD')}
+                        </div>
+                      )}
+                    </div>
+                    {isPrivileged && (
+                      <button
+                        type="button"
+                        title="Cargar en formulario para editar / clonar con otro proveedor"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePrefillFromCatalog(p);
+                        }}
+                        className="rounded border border-slate-200 bg-white p-1.5 text-[#0C3A5E] hover:border-[#29A8DC] hover:bg-sky-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                     )}
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
@@ -289,7 +328,7 @@ export function QuoteItemAdderPanel({
                 checked={extraSaveToCatalog}
                 onChange={(e) => setExtraSaveToCatalog(e.target.checked)}
               />
-              Guardar también este ítem en el Catálogo (sin cargar Excel)
+              Guardar o actualizar en el Catálogo (upsert por Código + Proveedor)
             </label>
 
             {extraSaveToCatalog && (

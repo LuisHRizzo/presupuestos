@@ -16,11 +16,11 @@ export function FinancePayInvoiceModal({
   onSaved,
   onError,
 }: FinancePayInvoiceModalProps) {
-  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [payNotes, setPayNotes] = useState('');
 
   useEffect(() => {
-    if (invoice) setPayDate(new Date().toISOString().slice(0, 10));
+    if (invoice) setPayDate(new Date().toLocaleDateString('en-CA'));
   }, [invoice]);
 
   if (!invoice) return null;

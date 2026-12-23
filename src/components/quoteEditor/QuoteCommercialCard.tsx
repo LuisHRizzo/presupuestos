@@ -141,7 +141,6 @@ export function QuoteCommercialCard({
         <input
           type="number"
           min="0"
-          max="300"
           step="0.5"
           value={sellerMarkupPct}
           onChange={(e) => onChangeSellerMarkupPct(parseFloat(e.target.value) || 0)}
@@ -157,7 +156,6 @@ export function QuoteCommercialCard({
           <input
             type="number"
             min="0"
-            max="300"
             step="0.5"
             value={referenceMarkupPct}
             onChange={(e) => onChangeReferenceMarkupPct(parseFloat(e.target.value) || 0)}

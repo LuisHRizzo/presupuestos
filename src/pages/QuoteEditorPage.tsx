@@ -303,7 +303,31 @@ export function QuoteEditorPage() {
         onAddProduct={addProductLine}
         onAddKit={addKitLines}
         onAddService={(s) => setLines((prev) => [...prev, createServiceDraftLine(s)])}
-        onAddExtraLine={(line) => setLines((prev) => [...prev, line])}
+        onAddExtraLine={(line) =>
+          setLines((prev) => {
+            if (line.itemType === 'PRODUCT' && line.productId) {
+              const existingIdx = prev.findIndex(
+                (l) => l.itemType === 'PRODUCT' && l.productId === line.productId,
+              );
+              if (existingIdx >= 0) {
+                return prev.map((l, idx) =>
+                  idx === existingIdx
+                    ? {
+                        ...l,
+                        descripcion: line.descripcion,
+                        marca: line.marca,
+                        costoBaseUsd: line.costoBaseUsd,
+                        precioReferenciaUsd: line.precioReferenciaUsd,
+                        ivaPct: line.ivaPct,
+                        cantidad: line.cantidad,
+                      }
+                    : l,
+                );
+              }
+            }
+            return [...prev, line];
+          })
+        }
         onProviderAdded={(provider) =>
           setKnownProviders((prev) => (prev.includes(provider) ? prev : [...prev, provider]))
         }

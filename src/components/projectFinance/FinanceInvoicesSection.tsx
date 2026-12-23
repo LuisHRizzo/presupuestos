@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, FileText, Paperclip, RefreshCw, Trash2 } from 'lucide-react';
+import { CheckCircle2, FileText, Paperclip, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { openFinanceAttachment, uploadFinanceAttachment } from '../../lib/attachments';
 import { INVOICE_STATUS_META, INVOICE_TYPE_META, formatDate, formatMoney } from '../../lib/format';
@@ -8,6 +8,7 @@ import type { ProjectInvoice } from '../../types';
 interface FinanceInvoicesSectionProps {
   invoices: ProjectInvoice[];
   clientName: string;
+  onEditInvoice: (inv: ProjectInvoice) => void;
   onOpenPayModal: (inv: ProjectInvoice) => void;
   onRequestDelete: (inv: ProjectInvoice) => void;
   onReload: () => Promise<void>;
@@ -17,6 +18,7 @@ interface FinanceInvoicesSectionProps {
 export function FinanceInvoicesSection({
   invoices,
   clientName,
+  onEditInvoice,
   onOpenPayModal,
   onRequestDelete,
   onReload,
@@ -48,12 +50,16 @@ export function FinanceInvoicesSection({
     setSyncingInvId(invId);
     onError('');
     try {
-      const res = await api.post<{ docError?: string | null }>(
+      const res = await api.post<{ docError?: string | null; paymentError?: string | null }>(
         `/api/dolibarr/invoices/${invId}/push`,
         {},
       );
-      if (res?.docError) {
-        onError(`Factura sincronizada, pero falló la subida del adjunto: ${res.docError}`);
+      const warnings = [
+        res?.docError ? `falló la subida del adjunto: ${res.docError}` : '',
+        res?.paymentError ? `no se pudo marcar como pagada: ${res.paymentError}` : '',
+      ].filter(Boolean);
+      if (warnings.length > 0) {
+        onError(`Factura sincronizada, pero ${warnings.join(' · ')}`);
       }
       await onReload();
     } catch (err) {
@@ -178,6 +184,16 @@ export function FinanceInvoicesSection({
                             }}
                           />
                         </label>
+                        {inv.status !== 'ANULADA' && !inv.dolibarrDocSyncedAt && (
+                          <button
+                            type="button"
+                            onClick={() => onEditInvoice(inv)}
+                            title="Editar factura"
+                            className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#112240]"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
                         {inv.status !== 'ANULADA' && (
                           <button
                             type="button"

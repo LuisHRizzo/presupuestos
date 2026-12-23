@@ -157,6 +157,12 @@ enum CommissionStatus {
   PAGADA
 }
 
+enum DeliveryNoteStatus {
+  EMITIDO
+  FIRMADO
+  ANULADO
+}
+
 // Configuración global del sistema (singleton id=1)
 model SystemConfig {
   id                 Int      @id @default(1)
@@ -221,8 +227,9 @@ model User {
   projectInvoices    ProjectInvoice[]
   projectExpenses    ProjectExpense[]
   auditLogs          AuditLog[]
-  completedPreventas PreventaAssessment[] @relation("PreventaCompletedBy")
-  approvedQuotes     Quote[]              @relation("QuoteManagerApprover")
+  completedPreventas   PreventaAssessment[] @relation("PreventaCompletedBy")
+  approvedQuotes       Quote[]              @relation("QuoteManagerApprover")
+  createdDeliveryNotes DeliveryNote[]       @relation("DeliveryNoteCreator")
   projectCommissions ProjectCommission[]
 }
 
@@ -356,11 +363,11 @@ model ImportBatch {
 // Catálogo de productos físicos
 model Product {
   id            Int         @id @default(autoincrement())
-  codigo        String      @unique
+  codigo        String
   descripcion   String
   marca         String?
   categoria     String?
-  proveedor     String?     // "BIGDIPPER", "HIKVISION", "ACUBOX", "GENERICO"
+  proveedor     String      @default("MANUAL") // "BIGDIPPER", "HIKVISION", "ACUBOX", "GENERICO"
   costoBaseUsd  Float       @default(0)
   precioGremio  Float?
   precioPmp     Float?
@@ -375,6 +382,9 @@ model Product {
   importBatch   ImportBatch @relation(fields: [importBatchId], references: [id])
   kitItems      KitItem[]
   updatedAt     DateTime    @updatedAt
+
+  @@unique([codigo, proveedor])
+  @@index([codigo])
 }
 
 // Ítems de servicio (horas de soporte, ingeniería, jornadas de instalación)
@@ -544,6 +554,7 @@ model Project {
   expenses         ProjectExpense[]
   subscriptions    ProjectSubscription[]
   commissions      ProjectCommission[]
+  deliveryNotes    DeliveryNote[]
   createdAt        DateTime              @default(now())
   updatedAt      DateTime          @updatedAt
 }
@@ -612,10 +623,51 @@ model ProjectMaterial {
   supplierId  Int?
   supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   status      MaterialStatus @default(PENDIENTE)
-  expectedAt  DateTime?
-  notes       String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  expectedAt    DateTime?
+  notes         String?
+  deliveryItems DeliveryNoteItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model DeliveryNote {
+  id                   Int                @id @default(autoincrement())
+  numero               String             @unique
+  projectId            Int
+  project              Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status               DeliveryNoteStatus @default(EMITIDO)
+  deliveryDate         DateTime           @default(now())
+  deliveryAddress      String?
+  recipientName        String?
+  recipientDni         String?
+  deliveredBy          String?
+  notes                String?
+  signedAttachmentPath String?
+  signedAttachmentName String?
+  signedAttachmentMime String?
+  signedAt             DateTime?
+  cancelledAt          DateTime?
+  cancelReason         String?
+  createdById          Int
+  createdBy            User               @relation("DeliveryNoteCreator", fields: [createdById], references: [id])
+  items                DeliveryNoteItem[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model DeliveryNoteItem {
+  id                   Int              @id @default(autoincrement())
+  deliveryNoteId       Int
+  deliveryNote         DeliveryNote     @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  projectMaterialId    Int?
+  projectMaterial      ProjectMaterial? @relation(fields: [projectMaterialId], references: [id], onDelete: SetNull)
+  codigo               String?
+  descripcion          String
+  unidad               String?
+  quantityOrdered      Int              @default(1)
+  quantityDelivered    Int              @default(1)
+  quantityPendingAfter Int              @default(0)
+  serialNumbers        String?
 }
 
 // ── FASE 3: CONTABILIDAD, IMPUESTOS Y ABONOS ───────────

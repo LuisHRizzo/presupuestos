@@ -10,16 +10,18 @@ export function useQuoteCatalogs() {
 
   useEffect(() => {
     const loadAux = async () => {
-      const [clientsRes, srvRes, kitsRes, prodMeta] = await Promise.all([
+      const [clientsRes, srvRes, kitsRes, prodMeta] = await Promise.allSettled([
         api.get<PaginatedResponse<Client>>('/api/clients?pageSize=100'),
         api.get<ServiceItem[]>('/api/services'),
         api.get<Kit[]>('/api/kits'),
         api.get<{ filters: { proveedores: string[] } }>('/api/products?pageSize=1'),
       ]);
-      setClients(clientsRes.items);
-      setServices(srvRes);
-      setKits(kitsRes);
-      setKnownProviders(prodMeta.filters?.proveedores || []);
+      if (clientsRes.status === 'fulfilled') setClients(clientsRes.value.items);
+      if (srvRes.status === 'fulfilled') setServices(srvRes.value);
+      if (kitsRes.status === 'fulfilled') setKits(kitsRes.value);
+      if (prodMeta.status === 'fulfilled') {
+        setKnownProviders(prodMeta.value.filters?.proveedores || []);
+      }
     };
     loadAux();
   }, []);
