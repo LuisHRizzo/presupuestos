@@ -8,6 +8,7 @@ import { QuoteCommercialCard } from '../components/quoteEditor/QuoteCommercialCa
 import { QuoteItemAdderPanel } from '../components/quoteEditor/QuoteItemAdderPanel';
 import { QuoteItemsTable } from '../components/quoteEditor/QuoteItemsTable';
 import { QuoteProposalSection } from '../components/quoteEditor/QuoteProposalSection';
+import { QuoteBudgetSection } from '../components/quoteEditor/QuoteBudgetSection';
 import { QuoteQuickClientModal } from '../components/quoteEditor/QuoteQuickClientModal';
 import { computeQuotePreview, type DraftLine } from '../components/quoteEditor/types';
 import {
@@ -24,7 +25,7 @@ import {
 } from '../components/quoteEditor/quoteApiActions';
 import { useQuoteCatalogs } from '../components/quoteEditor/useQuoteCatalogs';
 import { useQuoteProposal } from '../components/quoteEditor/useQuoteProposal';
-import type { Currency, Kit, Product, Quote, SaleMode } from '../types';
+import type { Currency, Kit, Product, Quote, QuoteDocumentType, SaleMode } from '../types';
 
 export function QuoteEditorPage() {
   const { id } = useParams();
@@ -57,6 +58,7 @@ export function QuoteEditorPage() {
     const raw = Number(searchParams.get('clientId'));
     return raw && !Number.isNaN(raw) ? raw : '';
   });
+  const [documentType, setDocumentType] = useState<QuoteDocumentType>('PRESUPUESTO');
   const [modalidad, setModalidad] = useState<SaleMode>('IOTEC');
   const [currency, setCurrency] = useState<Currency>('USD');
   const [exchangeRate, setExchangeRate] = useState<number>(config?.defaultUsdRate ?? 1200);
@@ -124,6 +126,7 @@ export function QuoteEditorPage() {
         setManagerApproved(Boolean(q.managerApproved));
         setManagerApprovedByName(q.managerApprovedBy?.nombre ?? '');
         setClientId(q.clientId ?? '');
+        setDocumentType(q.documentType ?? 'PRESUPUESTO');
         setModalidad(q.modalidad);
         setCurrency(q.currency);
         setExchangeRate(q.exchangeRate > 1 ? q.exchangeRate : (config?.defaultUsdRate ?? 1200));
@@ -152,6 +155,7 @@ export function QuoteEditorPage() {
       const payload = buildQuotePayload({
         clientId,
         opportunityId,
+        documentType,
         modalidad,
         currency,
         exchangeRate,
@@ -160,9 +164,14 @@ export function QuoteEditorPage() {
         sellerMarkupPct,
         projectName,
         projectDescription: proposal.projectDescription,
+        objectives: proposal.objectives,
         scope: proposal.scope,
         outOfScope: proposal.outOfScope,
         solution: proposal.solution,
+        paymentTerms: proposal.paymentTerms,
+        deliveryTime: proposal.deliveryTime,
+        warrantyTerms: proposal.warrantyTerms,
+        validUntil: proposal.validUntil,
         proposalData: proposal.proposalData,
         offerLetter: proposal.offerLetter,
         notes: proposal.notes,
@@ -271,6 +280,8 @@ export function QuoteEditorPage() {
         clients={clients}
         onChangeClientId={setClientId}
         onOpenQuickClient={() => setShowClientModal(true)}
+        documentType={documentType}
+        onChangeDocumentType={setDocumentType}
         modalidad={modalidad}
         onChangeModalidad={setModalidad}
         currency={currency}
@@ -311,32 +322,59 @@ export function QuoteEditorPage() {
         onRemoveLine={removeLine}
       />
 
-      <QuoteProposalSection
-        aiAvailable={Boolean(config?.aiAvailable)}
-        generatingOffer={proposal.generatingOffer}
-        buildingTemplate={proposal.buildingTemplate}
-        projectDescription={proposal.projectDescription}
-        onChangeProjectDescription={proposal.setProjectDescription}
-        solution={proposal.solution}
-        onChangeSolution={proposal.setSolution}
-        scope={proposal.scope}
-        onChangeScope={proposal.setScope}
-        outOfScope={proposal.outOfScope}
-        onChangeOutOfScope={proposal.setOutOfScope}
-        offerLetter={proposal.offerLetter}
-        onChangeOfferLetter={proposal.setOfferLetter}
-        proposalData={proposal.proposalData}
-        onUpdateProposalField={(field, value) =>
-          proposal.setProposalData((prev) => (prev ? { ...prev, [field]: value } : prev))
-        }
-        onGenerateOfferLetter={proposal.handleGenerateOfferLetter}
-        onBuildProposalTemplate={proposal.handleBuildProposalTemplate}
-        onDownloadDoc={proposal.handleDownloadDoc}
-        onCopyOfferLetter={async () => {
-          await navigator.clipboard.writeText(proposal.offerLetter);
-          showToast('Carta de Oferta copiada al portapapeles');
-        }}
-      />
+      {documentType === 'PRESUPUESTO' ? (
+        <QuoteBudgetSection
+          aiAvailable={Boolean(config?.aiAvailable)}
+          generatingBudget={proposal.generatingBudget}
+          modalidad={modalidad}
+          projectDescription={proposal.projectDescription}
+          onChangeProjectDescription={proposal.setProjectDescription}
+          objectives={proposal.objectives}
+          onChangeObjectives={proposal.setObjectives}
+          scope={proposal.scope}
+          onChangeScope={proposal.setScope}
+          outOfScope={proposal.outOfScope}
+          onChangeOutOfScope={proposal.setOutOfScope}
+          validUntil={proposal.validUntil}
+          onChangeValidUntil={proposal.setValidUntil}
+          paymentTerms={proposal.paymentTerms}
+          onChangePaymentTerms={proposal.setPaymentTerms}
+          deliveryTime={proposal.deliveryTime}
+          onChangeDeliveryTime={proposal.setDeliveryTime}
+          warrantyTerms={proposal.warrantyTerms}
+          onChangeWarrantyTerms={proposal.setWarrantyTerms}
+          notes={proposal.notes}
+          onChangeNotes={proposal.setNotes}
+          onGenerateBudgetContent={proposal.handleGenerateBudgetContent}
+        />
+      ) : (
+        <QuoteProposalSection
+          aiAvailable={Boolean(config?.aiAvailable)}
+          generatingOffer={proposal.generatingOffer}
+          buildingTemplate={proposal.buildingTemplate}
+          projectDescription={proposal.projectDescription}
+          onChangeProjectDescription={proposal.setProjectDescription}
+          solution={proposal.solution}
+          onChangeSolution={proposal.setSolution}
+          scope={proposal.scope}
+          onChangeScope={proposal.setScope}
+          outOfScope={proposal.outOfScope}
+          onChangeOutOfScope={proposal.setOutOfScope}
+          offerLetter={proposal.offerLetter}
+          onChangeOfferLetter={proposal.setOfferLetter}
+          proposalData={proposal.proposalData}
+          onUpdateProposalField={(field, value) =>
+            proposal.setProposalData((prev) => (prev ? { ...prev, [field]: value } : prev))
+          }
+          onGenerateOfferLetter={proposal.handleGenerateOfferLetter}
+          onBuildProposalTemplate={proposal.handleBuildProposalTemplate}
+          onDownloadDoc={proposal.handleDownloadDoc}
+          onCopyOfferLetter={async () => {
+            await navigator.clipboard.writeText(proposal.offerLetter);
+            showToast('Carta de Oferta copiada al portapapeles');
+          }}
+        />
+      )}
 
       <QuoteQuickClientModal
         open={showClientModal}

@@ -25,6 +25,63 @@ export async function buildProposalTemplateRequest(targetId: string) {
   return api.post<{ proposalData: ProposalData }>(`/api/quotes/${targetId}/proposal-template`);
 }
 
+export async function generateBudgetContentRequest({
+  id,
+  numero,
+  modalidad,
+  currency,
+  projectName,
+  projectDescription,
+  objectives,
+  scope,
+  outOfScope,
+  solution,
+  notes,
+  clients,
+  clientId,
+  computed,
+}: {
+  id?: string;
+  numero: string;
+  modalidad: SaleMode;
+  currency: Currency;
+  projectName: string;
+  projectDescription: string;
+  objectives: string;
+  scope: string;
+  outOfScope: string;
+  solution: string;
+  notes: string;
+  clients: Client[];
+  clientId: number | '';
+  computed: ComputedQuotePreview;
+}) {
+  const selectedClient = clients.find((c) => c.id === Number(clientId)) || null;
+  return api.post<{
+    projectDescription: string;
+    objectives: string;
+    scope: string;
+    outOfScope: string;
+  }>(
+    '/api/quotes/generate-budget-content',
+    buildOfferLetterPayload({
+      id,
+      numero,
+      modalidad,
+      currency,
+      projectName,
+      projectDescription,
+      objectives,
+      scope,
+      outOfScope,
+      solution,
+      notes,
+      selectedClient,
+      computed,
+    }),
+  );
+}
+
 export async function generateOfferLetterRequest({
   id,
   numero,

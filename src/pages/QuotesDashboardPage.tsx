@@ -207,6 +207,15 @@ export function QuotesDashboardPage() {
                       <td className="px-4 py-3 font-semibold text-[#112240]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{qt.numero}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              qt.documentType === 'CARTA_OFERTA'
+                                ? 'bg-slate-100 text-slate-700'
+                                : 'bg-sky-50 text-[#0C3A5E]'
+                            }`}
+                          >
+                            {qt.documentType === 'CARTA_OFERTA' ? 'Carta Oferta' : 'Presupuesto'}
+                          </span>
                           {qt.dolibarrId && (
                             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                               Dolibarr #{qt.dolibarrId}

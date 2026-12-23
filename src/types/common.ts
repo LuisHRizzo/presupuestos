@@ -1,5 +1,6 @@
 export type Role = 'ADMIN' | 'PM' | 'INSTALADOR';
 export type QuoteStatus = 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+export type QuoteDocumentType = 'PRESUPUESTO' | 'CARTA_OFERTA';
 export type SaleMode = 'IOTEC' | 'VENTA_RAPIDA';
 export type Currency = 'USD' | 'ARS';
 export type QuoteItemType = 'PRODUCT' | 'SERVICE' | 'EXTRA';

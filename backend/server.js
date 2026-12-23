@@ -77,6 +77,7 @@ import {
   cloneQuote,
   deleteQuote,
   generateQuoteProposalTemplate,
+  generateBudgetContentHandler,
   generateOfferLetterHandler,
   getPublicQuote,
   toggleManagerApproval,
@@ -228,6 +229,7 @@ app.post(
   toggleManagerApproval,
 );
 app.post('/api/quotes/:id/clone', requireAuth, cloneQuote);
+app.post('/api/quotes/generate-budget-content', requireAuth, generateBudgetContentHandler);
 app.post('/api/quotes/generate-offer-letter', requireAuth, generateOfferLetterHandler);
 app.post('/api/quotes/:id/proposal-template', requireAuth, generateQuoteProposalTemplate);
 app.delete('/api/quotes/:id', requireAuth, deleteQuote);

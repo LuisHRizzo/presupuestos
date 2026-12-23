@@ -5,6 +5,8 @@ import { formatDate } from '../lib/format';
 import { downloadOfferLetterDoc } from '../lib/docExport';
 import { IotekLogo } from '../components/IotekLogo';
 import { OfferLetterMarkdown } from '../components/publicQuote/OfferLetterMarkdown';
+import { PublicBudgetView } from '../components/publicQuote/PublicBudgetView';
+import { PublicQuoteCover } from '../components/publicQuote/PublicQuoteCover';
 import { PublicQuoteEconomicTable } from '../components/publicQuote/PublicQuoteEconomicTable';
 import type { PublicQuote } from '../types';
 
@@ -50,8 +52,8 @@ export function PublicQuotePage() {
   }
 
   const p = quote.proposalData;
+  const isOfferLetterDoc = quote.documentType === 'CARTA_OFERTA';
   const hasOfferLetter = Boolean(quote.offerLetter?.trim());
-  const esIOTEC = quote.modalidad === 'IOTEC';
   const projectTitle = quote.projectName || `Propuesta ${quote.numero}`;
 
   return (
@@ -61,7 +63,7 @@ export function PublicQuotePage() {
           Documento Oficial • {quote.numero}
         </span>
         <div className="flex items-center gap-2">
-          {quote.offerLetter && (
+          {isOfferLetterDoc && quote.offerLetter && (
             <button
               onClick={() =>
                 downloadOfferLetterDoc({
@@ -92,169 +94,160 @@ export function PublicQuotePage() {
         </div>
       </div>
 
-      <section className="page-break mx-auto mb-6 flex min-h-[260mm] max-w-4xl flex-col items-center justify-center rounded-2xl bg-white px-10 py-16 text-center shadow-lg print:mb-0 print:min-h-[260mm] print:rounded-none print:shadow-none">
-        <IotekLogo variant="vertical-color" />
-        <div className="mt-12 font-display text-sm font-bold uppercase tracking-[0.2em] text-[#0C3A5E]">
-          PROPUESTA TÉCNICA Y COMERCIAL
-        </div>
-        <h1 className="mt-4 max-w-2xl font-display text-3xl font-extrabold leading-tight text-[#071A2B]">
-          {projectTitle}
-        </h1>
-        {quote.client && (
-          <p className="mt-3 text-base font-medium text-[#5F717E]">{quote.client.nombre}</p>
-        )}
-        <div className="font-mono-label mt-16 text-xs uppercase tracking-widest text-[#5F717E]">
-          {quote.numero} · {formatDate(quote.createdAt)} ·{' '}
-          {esIOTEC ? 'METODOLOGÍA IOTEK' : 'VENTA RÁPIDA'}
-        </div>
-      </section>
+      <PublicQuoteCover quote={quote} />
 
-      <article className="mx-auto max-w-4xl space-y-6 rounded-2xl bg-white p-10 text-[13.5px] leading-relaxed text-[#071A2B] shadow-lg print:rounded-none print:p-2 print:shadow-none">
-        <header className="flex items-center justify-between border-b border-slate-200 pb-4">
-          <IotekLogo variant="horizontal-color" />
-          <div className="font-mono-label text-right text-[11px] uppercase tracking-wider text-[#5F717E]">
-            <div>{quote.numero}</div>
-            <div>{p?.lugarFecha || formatDate(quote.createdAt)}</div>
-          </div>
-        </header>
-
-        {hasOfferLetter ? (
-          <section className="space-y-2">
-            <OfferLetterMarkdown content={quote.offerLetter!} />
-          </section>
-        ) : (
-          <>
-            <div>
-              <h2 className="font-display text-xl font-extrabold uppercase leading-snug text-[#071A2B]">
-                {p?.tituloCarta || `CARTA OFERTA — ${projectTitle.toUpperCase()}`}
-              </h2>
-              <p className="mt-1 text-xs text-[#5F717E]">
-                {p?.lugarFecha || formatDate(quote.createdAt)}
-              </p>
+      {!isOfferLetterDoc ? (
+        <PublicBudgetView quote={quote} />
+      ) : (
+        <article className="mx-auto max-w-4xl space-y-6 rounded-2xl bg-white p-10 text-[13.5px] leading-relaxed text-[#071A2B] shadow-lg print:rounded-none print:p-2 print:shadow-none">
+          <header className="flex items-center justify-between border-b border-slate-200 pb-4">
+            <IotekLogo variant="horizontal-color" />
+            <div className="font-mono-label text-right text-[11px] uppercase tracking-wider text-[#5F717E]">
+              <div>{quote.numero}</div>
+              <div>{p?.lugarFecha || formatDate(quote.createdAt)}</div>
             </div>
+          </header>
 
-            {quote.client && (
-              <div className="text-sm">
-                <div className="text-slate-600">A los Señores:</div>
-                <div className="font-bold text-[#071A2B]">{quote.client.nombre}</div>
-                {quote.client.cuit && <div>CUIT N° {quote.client.cuit}</div>}
-                {quote.client.direccion && <div>{quote.client.direccion}</div>}
+          {hasOfferLetter ? (
+            <section className="space-y-2">
+              <OfferLetterMarkdown content={quote.offerLetter!} />
+            </section>
+          ) : (
+            <>
+              <div>
+                <h2 className="font-display text-xl font-extrabold uppercase leading-snug text-[#071A2B]">
+                  {p?.tituloCarta || `CARTA OFERTA — ${projectTitle.toUpperCase()}`}
+                </h2>
+                <p className="mt-1 text-xs text-[#5F717E]">
+                  {p?.lugarFecha || formatDate(quote.createdAt)}
+                </p>
               </div>
-            )}
 
-            {p?.introduccion ? (
-              <div className="space-y-2">
-                <p className="font-medium">De nuestra mayor consideración:</p>
-                <p className="whitespace-pre-line">{p.introduccion}</p>
-              </div>
-            ) : (
-              <p>
-                Por medio de la presente, <strong>{quote.company.companyName}</strong> (CUIT{' '}
-                {quote.company.companyCuit || '30-71830403-9'}) presenta la siguiente propuesta
-                técnico-comercial para <strong>{projectTitle}</strong>.
-              </p>
-            )}
+              {quote.client && (
+                <div className="text-sm">
+                  <div className="text-slate-600">A los Señores:</div>
+                  <div className="font-bold text-[#071A2B]">{quote.client.nombre}</div>
+                  {quote.client.cuit && <div>CUIT N° {quote.client.cuit}</div>}
+                  {quote.client.direccion && <div>{quote.client.direccion}</div>}
+                </div>
+              )}
 
-            {p && (
-              <div className="space-y-5">
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN PRIMERA: DEFINICIONES Y ANTECEDENTES
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">
-                    {p.condicion1Definiciones}
-                  </p>
-                </section>
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN SEGUNDA: OBJETO DE LA OFERTA
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">{p.condicion2Objeto}</p>
-                </section>
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN TERCERA: ALCANCES OPCIONALES
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">
-                    {p.condicion3Opcionales}
-                  </p>
-                </section>
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN CUARTA: DECLARACIONES DE LA OFERENTE
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">
-                    {p.condicion4Declaraciones}
-                  </p>
-                </section>
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN QUINTA: FACILIDADES Y REQUISITOS A CARGO DEL CLIENTE
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">
-                    {p.condicion5RequisitosCliente}
-                  </p>
-                </section>
-                <section>
-                  <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-                    CONDICIÓN SEXTA: PLAZOS Y MODALIDAD DE EJECUCIÓN
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-line text-slate-700">
-                    {p.condicion6PlazosModalidad}
-                  </p>
-                </section>
-              </div>
-            )}
-          </>
-        )}
+              {p?.introduccion ? (
+                <div className="space-y-2">
+                  <p className="font-medium">De nuestra mayor consideración:</p>
+                  <p className="whitespace-pre-line">{p.introduccion}</p>
+                </div>
+              ) : (
+                <p>
+                  Por medio de la presente, <strong>{quote.company.companyName}</strong> (CUIT{' '}
+                  {quote.company.companyCuit || '30-71830403-9'}) presenta la siguiente propuesta
+                  técnico-comercial para <strong>{projectTitle}</strong>.
+                </p>
+              )}
 
-        <PublicQuoteEconomicTable quote={quote} hasOfferLetter={hasOfferLetter} />
-
-        {!hasOfferLetter && p?.condicion8FacturacionPago && (
-          <section>
-            <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
-              CONDICIÓN OCTAVA: CONDICIONES DE FACTURACIÓN, FORMA DE PAGO Y VALIDEZ
-            </h3>
-            <p className="mt-1.5 whitespace-pre-line text-slate-700">
-              {p.condicion8FacturacionPago}
-            </p>
-          </section>
-        )}
-
-        <footer className="border-t border-slate-200 pt-6">
-          {!hasOfferLetter && (
-            <p className="mb-6 text-slate-700">
-              Sin otro particular, quedando a entera disposición para ampliar cualquier aspecto
-              técnico o comercial que estimen necesario, saludamos a ustedes muy atentamente.
-            </p>
+              {p && (
+                <div className="space-y-5">
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN PRIMERA: DEFINICIONES Y ANTECEDENTES
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion1Definiciones}
+                    </p>
+                  </section>
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN SEGUNDA: OBJETO DE LA OFERTA
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion2Objeto}
+                    </p>
+                  </section>
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN TERCERA: ALCANCES OPCIONALES
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion3Opcionales}
+                    </p>
+                  </section>
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN CUARTA: DECLARACIONES DE LA OFERENTE
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion4Declaraciones}
+                    </p>
+                  </section>
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN QUINTA: FACILIDADES Y REQUISITOS A CARGO DEL CLIENTE
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion5RequisitosCliente}
+                    </p>
+                  </section>
+                  <section>
+                    <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                      CONDICIÓN SEXTA: PLAZOS Y MODALIDAD DE EJECUCIÓN
+                    </h3>
+                    <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {p.condicion6PlazosModalidad}
+                    </p>
+                  </section>
+                </div>
+              )}
+            </>
           )}
 
-          <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+          <PublicQuoteEconomicTable quote={quote} hasOfferLetter={hasOfferLetter} />
+
+          {!hasOfferLetter && p?.condicion8FacturacionPago && (
+            <section>
+              <h3 className="font-display text-sm font-extrabold uppercase text-[#071A2B]">
+                CONDICIÓN OCTAVA: CONDICIONES DE FACTURACIÓN, FORMA DE PAGO Y VALIDEZ
+              </h3>
+              <p className="mt-1.5 whitespace-pre-line text-slate-700">
+                {p.condicion8FacturacionPago}
+              </p>
+            </section>
+          )}
+
+          <footer className="border-t border-slate-200 pt-6">
             {!hasOfferLetter && (
-              <div className="space-y-1 text-xs">
-                <div className="font-bold text-[#071A2B]">Por {quote.company.companyName}</div>
-                <div className="pt-6 text-slate-600">
-                  Firma y Aclaración: _________________________________
-                </div>
-                <div className="text-slate-600">
-                  Carácter: {p?.firmaCaracter || 'Representante Legal / Técnico'}
-                </div>
-                <div className="font-mono-label text-[#5F717E]">
-                  CUIT: {quote.company.companyCuit || '30-71830403-9'}
-                </div>
-              </div>
+              <p className="mb-6 text-slate-700">
+                Sin otro particular, quedando a entera disposición para ampliar cualquier aspecto
+                técnico o comercial que estimen necesario, saludamos a ustedes muy atentamente.
+              </p>
             )}
 
-            {quote.agente && (
-              <div className="text-xs text-[#5F717E]">
-                <div className="font-semibold text-[#071A2B]">Contacto Comercial</div>
-                <div>{quote.agente.nombre}</div>
-                <div>{quote.agente.email}</div>
-              </div>
-            )}
-          </div>
-        </footer>
-      </article>
+            <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+              {!hasOfferLetter && (
+                <div className="space-y-1 text-xs">
+                  <div className="font-bold text-[#071A2B]">Por {quote.company.companyName}</div>
+                  <div className="pt-6 text-slate-600">
+                    Firma y Aclaración: _________________________________
+                  </div>
+                  <div className="text-slate-600">
+                    Carácter: {p?.firmaCaracter || 'Representante Legal / Técnico'}
+                  </div>
+                  <div className="font-mono-label text-[#5F717E]">
+                    CUIT: {quote.company.companyCuit || '30-71830403-9'}
+                  </div>
+                </div>
+              )}
+
+              {quote.agente && (
+                <div className="text-xs text-[#5F717E]">
+                  <div className="font-semibold text-[#071A2B]">Contacto Comercial</div>
+                  <div>{quote.agente.nombre}</div>
+                  <div>{quote.agente.email}</div>
+                </div>
+              )}
+            </div>
+          </footer>
+        </article>
+      )}
     </div>
   );
 }

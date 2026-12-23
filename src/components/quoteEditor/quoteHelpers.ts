@@ -7,6 +7,7 @@ import type {
   Product,
   ProposalData,
   Quote,
+  QuoteDocumentType,
   SaleMode,
   ServiceItem,
 } from '../../types';
@@ -125,6 +126,7 @@ export function createPastedDraftLines(pasted: PastedQuoteLine[]): DraftLine[] {
 export function buildQuotePayload({
   clientId,
   opportunityId,
+  documentType,
   modalidad,
   currency,
   exchangeRate,
@@ -133,9 +135,14 @@ export function buildQuotePayload({
   sellerMarkupPct,
   projectName,
   projectDescription,
+  objectives,
   scope,
   outOfScope,
   solution,
+  paymentTerms,
+  deliveryTime,
+  warrantyTerms,
+  validUntil,
   proposalData,
   offerLetter,
   notes,
@@ -143,6 +150,7 @@ export function buildQuotePayload({
 }: {
   clientId: number | '';
   opportunityId: number | null;
+  documentType: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
   exchangeRate: number;
@@ -151,9 +159,14 @@ export function buildQuotePayload({
   sellerMarkupPct: number;
   projectName: string;
   projectDescription: string;
+  objectives: string;
   scope: string;
   outOfScope: string;
   solution: string;
+  paymentTerms: string;
+  deliveryTime: string;
+  warrantyTerms: string;
+  validUntil: string;
   proposalData: ProposalData | null;
   offerLetter: string;
   notes: string;
@@ -162,6 +175,7 @@ export function buildQuotePayload({
   return {
     clientId: clientId === '' ? null : Number(clientId),
     opportunityId,
+    documentType,
     modalidad,
     currency,
     exchangeRate: currency === 'ARS' ? exchangeRate : 1,
@@ -169,9 +183,14 @@ export function buildQuotePayload({
     sellerMarkupPct,
     projectName: projectName.trim() || null,
     projectDescription: projectDescription.trim() || null,
+    objectives: objectives.trim() || null,
     scope: scope.trim() || null,
     outOfScope: outOfScope.trim() || null,
     solution: solution.trim() || null,
+    paymentTerms: paymentTerms.trim() || null,
+    deliveryTime: deliveryTime.trim() || null,
+    warrantyTerms: warrantyTerms.trim() || null,
+    validUntil: validUntil.trim() || null,
     proposalData,
     offerLetter: offerLetter.trim() || null,
     notes: notes.trim() || null,
@@ -201,6 +220,7 @@ export function buildOfferLetterPayload({
   currency,
   projectName,
   projectDescription,
+  objectives,
   scope,
   outOfScope,
   solution,
@@ -214,6 +234,7 @@ export function buildOfferLetterPayload({
   currency: Currency;
   projectName: string;
   projectDescription: string;
+  objectives?: string;
   scope: string;
   outOfScope: string;
   solution: string;
@@ -228,6 +249,7 @@ export function buildOfferLetterPayload({
     currency,
     projectName: projectName.trim() || null,
     projectDescription: projectDescription.trim() || null,
+    ...(objectives !== undefined ? { objectives: objectives.trim() || null } : {}),
     scope: scope.trim() || null,
     outOfScope: outOfScope.trim() || null,
     solution: solution.trim() || null,

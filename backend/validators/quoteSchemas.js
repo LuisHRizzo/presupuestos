@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const QUOTE_STATUSES = ['DRAFT', 'SENT', 'APPROVED', 'REJECTED', 'EXPIRED'];
+export const DOCUMENT_TYPES = ['PRESUPUESTO', 'CARTA_OFERTA'];
 export const SALE_MODES = ['IOTEC', 'VENTA_RAPIDA'];
 export const CURRENCIES = ['USD', 'ARS'];
 export const ITEM_TYPES = ['PRODUCT', 'SERVICE', 'EXTRA'];
@@ -25,6 +26,7 @@ export const quoteItemInputSchema = z.object({
 export const createQuoteSchema = z.object({
   clientId: z.coerce.number().int().positive().nullable().optional(),
   opportunityId: z.coerce.number().int().positive().nullable().optional(),
+  documentType: z.enum(DOCUMENT_TYPES).default('PRESUPUESTO'),
   modalidad: z.enum(SALE_MODES).default('IOTEC'),
   currency: z.enum(CURRENCIES).default('USD'),
   exchangeRate: z.coerce.number().positive().optional(),
@@ -32,13 +34,22 @@ export const createQuoteSchema = z.object({
   sellerMarkupPct: z.coerce.number().min(0).max(300).default(0),
   projectName: z.string().trim().nullable().optional(),
   projectDescription: z.string().trim().nullable().optional(),
+  objectives: z.string().trim().nullable().optional(),
   scope: z.string().trim().nullable().optional(),
   outOfScope: z.string().trim().nullable().optional(),
   solution: z.string().trim().nullable().optional(),
+  paymentTerms: z.string().trim().max(500).nullable().optional(),
+  deliveryTime: z.string().trim().max(500).nullable().optional(),
+  warrantyTerms: z.string().trim().max(1000).nullable().optional(),
   proposalData: z.record(z.unknown()).nullable().optional(),
   offerLetter: z.string().nullable().optional(),
   notes: z.string().trim().nullable().optional(),
-  validUntil: z.string().datetime().nullable().optional(),
+  validUntil: z
+    .string()
+    .trim()
+    .refine((v) => !Number.isNaN(Date.parse(v)), 'Fecha de validez inválida.')
+    .nullable()
+    .optional(),
   items: z.array(quoteItemInputSchema).min(1, 'El presupuesto debe tener al menos un ítem.'),
 });
 
@@ -89,6 +100,10 @@ export const generateOfferLetterSchema = z.object({
   subtotal: z.coerce.number().min(0),
   totalIva: z.coerce.number().min(0),
   total: z.coerce.number().min(0),
+});
+
+export const generateBudgetContentSchema = generateOfferLetterSchema.extend({
+  objectives: z.string().nullable().optional(),
 });
 
 export const managerApproveSchema = z.object({

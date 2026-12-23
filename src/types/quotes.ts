@@ -1,6 +1,7 @@
 import type {
   Currency,
   OpportunityStage,
+  QuoteDocumentType,
   QuoteItemType,
   QuoteStatus,
   Role,
@@ -28,6 +29,7 @@ export interface QuoteSummary {
   numero: string;
   version: number;
   status: QuoteStatus;
+  documentType?: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
   total: number;
@@ -65,6 +67,7 @@ export interface Quote {
   version: number;
   parentQuoteId: number | null;
   status: QuoteStatus;
+  documentType?: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
   exchangeRate: number;
@@ -74,9 +77,13 @@ export interface Quote {
   dolibarrSyncedAt?: string | null;
   projectName: string | null;
   projectDescription: string | null;
+  objectives?: string | null;
   scope: string | null;
   outOfScope: string | null;
   solution: string | null;
+  paymentTerms?: string | null;
+  deliveryTime?: string | null;
+  warrantyTerms?: string | null;
   proposalData: ProposalData | null;
   offerLetter?: string | null;
   notes: string | null;
@@ -110,14 +117,19 @@ export interface PublicQuote {
   numero: string;
   version: number;
   status: QuoteStatus;
+  documentType?: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
   exchangeRate: number;
   projectName: string | null;
   projectDescription: string | null;
+  objectives?: string | null;
   scope: string | null;
   outOfScope: string | null;
   solution: string | null;
+  paymentTerms?: string | null;
+  deliveryTime?: string | null;
+  warrantyTerms?: string | null;
   proposalData: ProposalData | null;
   offerLetter?: string | null;
   notes: string | null;

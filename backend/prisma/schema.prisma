@@ -29,6 +29,11 @@ enum SaleMode {
   VENTA_RAPIDA
 }
 
+enum QuoteDocumentType {
+  PRESUPUESTO
+  CARTA_OFERTA
+}
+
 enum Currency {
   USD
   ARS
@@ -417,18 +422,23 @@ model Quote {
   numero             String      @unique
   version            Int         @default(1)
   parentQuoteId      Int?
-  status             QuoteStatus @default(DRAFT)
-  modalidad          SaleMode    @default(IOTEC)
-  currency           Currency    @default(USD)
-  exchangeRate       Float       @default(1)
-  referenceMarkupPct Float       @default(30)
-  sellerMarkupPct    Float       @default(0)
+  status             QuoteStatus       @default(DRAFT)
+  documentType       QuoteDocumentType @default(PRESUPUESTO)
+  modalidad          SaleMode          @default(IOTEC)
+  currency           Currency          @default(USD)
+  exchangeRate       Float             @default(1)
+  referenceMarkupPct Float             @default(30)
+  sellerMarkupPct    Float             @default(0)
 
   projectName        String?
   projectDescription String?
+  objectives         String?
   scope              String?
   outOfScope         String?
   solution           String?
+  paymentTerms       String?
+  deliveryTime       String?
+  warrantyTerms      String?
   proposalData       Json?
   offerLetter        String?
   notes              String?

@@ -1,7 +1,11 @@
 import prisma from '../lib/prisma.js';
 import { buildDefaultProposalData } from '../services/proposalTemplateService.js';
+import { generateBudgetContent } from '../services/budgetAiService.js';
 import { generateOfferLetter } from '../services/offerLetterService.js';
-import { generateOfferLetterSchema } from '../validators/quoteSchemas.js';
+import {
+  generateBudgetContentSchema,
+  generateOfferLetterSchema,
+} from '../validators/quoteSchemas.js';
 import { canAccessQuote, sanitizePublicQuote, sanitizeQuoteForRole } from '../lib/quoteHelpers.js';
 
 export async function generateQuoteProposalTemplate(req, res) {
@@ -68,6 +72,22 @@ export async function generateOfferLetterHandler(req, res) {
     }
 
     res.json({ offerLetter });
+  } catch (error) {
+    const status = error.status || 500;
+    res.status(status).json({ error: error.message });
+  }
+}
+
+export async function generateBudgetContentHandler(req, res) {
+  try {
+    const parsed = generateBudgetContentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
+    }
+
+    const config = await prisma.systemConfig.findUnique({ where: { id: 1 } });
+    const content = await generateBudgetContent(parsed.data, config || {});
+    res.json(content);
   } catch (error) {
     const status = error.status || 500;
     res.status(status).json({ error: error.message });

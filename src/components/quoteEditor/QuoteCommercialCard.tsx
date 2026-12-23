@@ -1,5 +1,5 @@
 import { UserPlus } from 'lucide-react';
-import type { Client, Currency, SaleMode } from '../../types';
+import type { Client, Currency, QuoteDocumentType, SaleMode } from '../../types';
 
 interface QuoteCommercialCardProps {
   projectName: string;
@@ -8,6 +8,8 @@ interface QuoteCommercialCardProps {
   clients: Client[];
   onChangeClientId: (v: number | '') => void;
   onOpenQuickClient: () => void;
+  documentType: QuoteDocumentType;
+  onChangeDocumentType: (v: QuoteDocumentType) => void;
   modalidad: SaleMode;
   onChangeModalidad: (v: SaleMode) => void;
   currency: Currency;
@@ -28,6 +30,8 @@ export function QuoteCommercialCard({
   clients,
   onChangeClientId,
   onOpenQuickClient,
+  documentType,
+  onChangeDocumentType,
   modalidad,
   onChangeModalidad,
   currency,
@@ -77,6 +81,18 @@ export function QuoteCommercialCard({
             <UserPlus className="h-4 w-4" />
           </button>
         </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs font-semibold text-slate-600">Tipo de documento</label>
+        <select
+          value={documentType}
+          onChange={(e) => onChangeDocumentType(e.target.value as QuoteDocumentType)}
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-[#071A2B] outline-none focus:border-[#29A8DC]"
+        >
+          <option value="PRESUPUESTO">Presupuesto Comercial</option>
+          <option value="CARTA_OFERTA">Carta Oferta Formal</option>
+        </select>
       </div>
 
       <div>

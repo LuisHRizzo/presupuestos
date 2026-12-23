@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import type { Client, Currency, ProposalData, Quote, SaleMode } from '../../types';
-import { buildProposalTemplateRequest, generateOfferLetterRequest } from './quoteApiActions';
+import {
+  buildProposalTemplateRequest,
+  generateBudgetContentRequest,
+  generateOfferLetterRequest,
+} from './quoteApiActions';
 import { exportQuoteOfferDoc } from './quoteHelpers';
 import type { ComputedQuotePreview } from './types';
 
@@ -34,20 +38,31 @@ export function useQuoteProposal({
   showToast: (msg: string) => void;
 }) {
   const [projectDescription, setProjectDescription] = useState('');
+  const [objectives, setObjectives] = useState('');
   const [scope, setScope] = useState('');
   const [outOfScope, setOutOfScope] = useState('');
   const [solution, setSolution] = useState('');
+  const [paymentTerms, setPaymentTerms] = useState('');
+  const [deliveryTime, setDeliveryTime] = useState('');
+  const [warrantyTerms, setWarrantyTerms] = useState('');
+  const [validUntil, setValidUntil] = useState('');
   const [proposalData, setProposalData] = useState<ProposalData | null>(null);
   const [offerLetter, setOfferLetter] = useState('');
   const [notes, setNotes] = useState('');
   const [buildingTemplate, setBuildingTemplate] = useState(false);
   const [generatingOffer, setGeneratingOffer] = useState(false);
+  const [generatingBudget, setGeneratingBudget] = useState(false);
 
   const hydrateFromQuote = (q: Quote) => {
     setProjectDescription(q.projectDescription ?? '');
+    setObjectives(q.objectives ?? '');
     setScope(q.scope ?? '');
     setOutOfScope(q.outOfScope ?? '');
     setSolution(q.solution ?? '');
+    setPaymentTerms(q.paymentTerms ?? '');
+    setDeliveryTime(q.deliveryTime ?? '');
+    setWarrantyTerms(q.warrantyTerms ?? '');
+    setValidUntil(q.validUntil ? q.validUntil.slice(0, 10) : '');
     setProposalData(q.proposalData ?? null);
     setOfferLetter(q.offerLetter ?? '');
     setNotes(q.notes ?? '');
@@ -117,6 +132,42 @@ export function useQuoteProposal({
     }
   };
 
+  const handleGenerateBudgetContent = async () => {
+    if (computed.detailed.length === 0) {
+      setError('Agregá al menos un ítem al presupuesto antes de redactar el contenido con IA.');
+      return;
+    }
+    setError('');
+    setGeneratingBudget(true);
+    try {
+      const res = await generateBudgetContentRequest({
+        id,
+        numero,
+        modalidad,
+        currency,
+        projectName,
+        projectDescription,
+        objectives,
+        scope,
+        outOfScope,
+        solution,
+        notes,
+        clients,
+        clientId,
+        computed,
+      });
+      if (res.projectDescription) setProjectDescription(res.projectDescription);
+      if (res.objectives) setObjectives(res.objectives);
+      if (res.scope) setScope(res.scope);
+      if (res.outOfScope) setOutOfScope(res.outOfScope);
+      showToast('Contenido del presupuesto redactado con IA. Revisalo y guardá los cambios.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error redactando contenido con IA');
+    } finally {
+      setGeneratingBudget(false);
+    }
+  };
+
   const handleDownloadDoc = () => {
     if (!offerLetter.trim()) return;
     exportQuoteOfferDoc({
@@ -134,21 +185,34 @@ export function useQuoteProposal({
   return {
     projectDescription,
     setProjectDescription,
+    objectives,
+    setObjectives,
     scope,
     setScope,
     outOfScope,
     setOutOfScope,
     solution,
     setSolution,
+    paymentTerms,
+    setPaymentTerms,
+    deliveryTime,
+    setDeliveryTime,
+    warrantyTerms,
+    setWarrantyTerms,
+    validUntil,
+    setValidUntil,
     proposalData,
     setProposalData,
     offerLetter,
     setOfferLetter,
     notes,
+    setNotes,
     buildingTemplate,
     generatingOffer,
+    generatingBudget,
     hydrateFromQuote,
     handleBuildProposalTemplate,
+    handleGenerateBudgetContent,
     handleGenerateOfferLetter,
     handleDownloadDoc,
   };

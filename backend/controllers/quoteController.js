@@ -26,6 +26,7 @@ export {
   updateQuoteStatus,
 } from './quoteLifecycleController.js';
 export {
+  generateBudgetContentHandler,
   generateOfferLetterHandler,
   generateQuoteProposalTemplate,
   getPublicQuote,
@@ -188,6 +189,7 @@ export async function createQuote(req, res) {
           numero,
           version: 1,
           status: 'DRAFT',
+          documentType: data.documentType,
           modalidad: data.modalidad,
           currency: data.currency,
           exchangeRate,
@@ -195,9 +197,13 @@ export async function createQuote(req, res) {
           sellerMarkupPct: data.sellerMarkupPct,
           projectName: data.projectName || null,
           projectDescription: data.projectDescription || null,
+          objectives: data.objectives || null,
           scope: data.scope || null,
           outOfScope: data.outOfScope || null,
           solution: data.solution || null,
+          paymentTerms: data.paymentTerms || null,
+          deliveryTime: data.deliveryTime || null,
+          warrantyTerms: data.warrantyTerms || null,
           proposalData: data.proposalData ?? undefined,
           offerLetter: data.offerLetter || null,
           notes: data.notes || null,
@@ -310,6 +316,7 @@ export async function updateQuote(req, res) {
         data: {
           ...(data.clientId !== undefined ? { clientId: data.clientId } : {}),
           ...(data.opportunityId !== undefined ? { opportunityId: data.opportunityId } : {}),
+          ...(data.documentType !== undefined ? { documentType: data.documentType } : {}),
           ...(data.modalidad !== undefined ? { modalidad: data.modalidad } : {}),
           currency,
           exchangeRate,
@@ -319,9 +326,13 @@ export async function updateQuote(req, res) {
           ...(data.projectDescription !== undefined
             ? { projectDescription: data.projectDescription }
             : {}),
+          ...(data.objectives !== undefined ? { objectives: data.objectives } : {}),
           ...(data.scope !== undefined ? { scope: data.scope } : {}),
           ...(data.outOfScope !== undefined ? { outOfScope: data.outOfScope } : {}),
           ...(data.solution !== undefined ? { solution: data.solution } : {}),
+          ...(data.paymentTerms !== undefined ? { paymentTerms: data.paymentTerms } : {}),
+          ...(data.deliveryTime !== undefined ? { deliveryTime: data.deliveryTime } : {}),
+          ...(data.warrantyTerms !== undefined ? { warrantyTerms: data.warrantyTerms } : {}),
           ...(data.proposalData !== undefined ? { proposalData: data.proposalData } : {}),
           ...(data.offerLetter !== undefined ? { offerLetter: data.offerLetter } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
