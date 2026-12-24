@@ -37,6 +37,7 @@ export async function generateBudgetContentRequest({
   outOfScope,
   solution,
   notes,
+  combineOptionTotals,
   clients,
   clientId,
   computed,
@@ -52,6 +53,7 @@ export async function generateBudgetContentRequest({
   outOfScope: string;
   solution: string;
   notes: string;
+  combineOptionTotals: boolean;
   clients: Client[];
   clientId: number | '';
   computed: ComputedQuotePreview;
@@ -60,6 +62,7 @@ export async function generateBudgetContentRequest({
   return api.post<{
     projectDescription: string;
     objectives: string;
+    solution: string;
     scope: string;
     outOfScope: string;
   }>(
@@ -76,6 +79,7 @@ export async function generateBudgetContentRequest({
       outOfScope,
       solution,
       notes,
+      combineOptionTotals,
       selectedClient,
       computed,
     }),

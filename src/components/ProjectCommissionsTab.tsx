@@ -16,10 +16,12 @@ interface Props {
 }
 
 export function ProjectCommissionsTab({ projectId, projectCurrency }: Props) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
+  const canEditOption = isAdmin || user?.role === 'PM';
   const [data, setData] = useState<CommissionsOverviewResponse | null>(null);
   const [team, setTeam] = useState<TeamOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [updatingOption, setUpdatingOption] = useState(false);
   const [error, setError] = useState('');
   const [modal, setModal] = useState<ProjectCommissionModalState | null>(null);
 
@@ -84,15 +86,74 @@ export function ProjectCommissionsTab({ projectId, projectCurrency }: Props) {
     }
   };
 
+  const handleSelectOptionGroup = async (nextOption: string) => {
+    setUpdatingOption(true);
+    setError('');
+    try {
+      await api.patch(`/api/projects/${projectId}/commissions/option`, {
+        selectedOptionGroup: nextOption || null,
+      });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error actualizando opción del presupuesto');
+    } finally {
+      setUpdatingOption(false);
+    }
+  };
+
   const baseCur = data?.projectBase?.currency || projectCurrency;
   const curTotals = data?.totalsByCurrency[baseCur] || { total: 0, paid: 0, pending: 0 };
   const fallbackExchangeRate = data?.projectBase?.exchangeRate || data?.defaultUsdRate || 1200;
+  const availableOptions = data?.projectBase?.availableOptionGroups ?? [];
+  const showOptionSelector =
+    availableOptions.length >= 2 && !data?.projectBase?.combineOptionTotals;
+  const activeOption = data?.projectBase?.selectedOptionGroup || '';
 
   return (
     <div className="space-y-4">
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {showOptionSelector && (
+        <div
+          className={`flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+            activeOption
+              ? 'border-sky-200 bg-sky-50/70 text-[#0C3A5E]'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <div className="text-xs">
+            <div className="font-bold">
+              {activeOption
+                ? `Opción elegida del presupuesto: ${activeOption}`
+                : 'Presupuesto con múltiples opciones sin definir'}
+            </div>
+            <div className="mt-0.5 opacity-85">
+              {activeOption
+                ? 'Las comisiones pendientes se calculan únicamente sobre el valor de referencia de esta opción.'
+                : 'Seleccioná la opción que aprobó el cliente para calcular las comisiones sobre esa alternativa y no sobre la suma de todas.'}
+            </div>
+          </div>
+          {canEditOption && (
+            <div className="flex items-center gap-2">
+              <select
+                value={activeOption}
+                disabled={updatingOption}
+                onChange={(e) => handleSelectOptionGroup(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#071A2B] outline-none focus:border-[#29A8DC] disabled:opacity-50"
+              >
+                <option value="">Todas las opciones (sin filtrar)</option>
+                {availableOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 
@@ -103,6 +164,11 @@ export function ProjectCommissionsTab({ projectId, projectCurrency }: Props) {
             {formatMoney(data?.projectBase?.extraBaseAmount ?? 0, baseCur)}
           </div>
           <div className="text-[11px] text-slate-400">Antes del markup de Iotek</div>
+          {activeOption && !data?.projectBase?.combineOptionTotals && (
+            <span className="mt-1 inline-block rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-[#0C3A5E]">
+              Opción: {activeOption}
+            </span>
+          )}
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold text-slate-500">Total Comisiones</div>

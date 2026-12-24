@@ -55,8 +55,8 @@ export function PublicQuoteEconomicTable({ quote, hasOfferLetter }: PublicQuoteE
                   <h4 className="font-display text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E]">
                     {displayTitle}
                   </h4>
-                  <div className="overflow-hidden rounded-lg border border-slate-300">
-                    <table className="w-full text-left text-xs">
+                  <div className="overflow-x-auto rounded-lg border border-slate-300 print:overflow-visible">
+                    <table className="w-full text-left text-xs print:text-[10.5px]">
                       <thead className="bg-[#0C3A5E] text-white">
                         <tr>
                           <th className="px-3 py-2.5">Ítem</th>
@@ -124,8 +124,8 @@ export function PublicQuoteEconomicTable({ quote, hasOfferLetter }: PublicQuoteE
                 <h4 className="font-display text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E]">
                   {nextLetter}. RESUMEN COMPARATIVO DE INVERSIÓN ({quote.currency})
                 </h4>
-                <div className="overflow-hidden rounded-lg border border-[#0C3A5E]/40">
-                  <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto rounded-lg border border-[#0C3A5E]/40 print:overflow-visible">
+                  <table className="w-full text-left text-xs print:text-[10.5px]">
                     <thead className="bg-[#0C3A5E] text-white">
                       <tr>
                         <th className="px-3 py-2.5">Alternativa / Módulo</th>
@@ -135,18 +135,20 @@ export function PublicQuoteEconomicTable({ quote, hasOfferLetter }: PublicQuoteE
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      <tr className="bg-sky-50/80 font-bold text-[#071A2B]">
-                        <td className="px-3 py-2.5">Solución Integral ({sumLabel})</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                          {formatMoney(quote.subtotal, quote.currency)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                          {formatMoney(quote.totalIva, quote.currency)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right text-sm text-[#0C3A5E]">
-                          {formatMoney(quote.total, quote.currency)}
-                        </td>
-                      </tr>
+                      {quote.combineOptionTotals && (
+                        <tr className="bg-sky-50/80 font-bold text-[#071A2B]">
+                          <td className="px-3 py-2.5">Solución Integral ({sumLabel})</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            {formatMoney(quote.subtotal, quote.currency)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            {formatMoney(quote.totalIva, quote.currency)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right text-sm text-[#0C3A5E]">
+                            {formatMoney(quote.total, quote.currency)}
+                          </td>
+                        </tr>
+                      )}
                       {groupSummaries.map(({ displayTitle, grpSub, grpIva, grpTot }, idx) => (
                         <tr key={idx} className={idx % 2 === 1 ? 'bg-[#F3F6F8]/60' : 'bg-white'}>
                           <td className="px-3 py-2 font-medium text-[#071A2B]">{displayTitle}</td>
@@ -169,8 +171,8 @@ export function PublicQuoteEconomicTable({ quote, hasOfferLetter }: PublicQuoteE
           );
         })()
       ) : (
-        <div className="overflow-hidden rounded-lg border border-slate-300">
-          <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto rounded-lg border border-slate-300 print:overflow-visible">
+          <table className="w-full text-left text-xs print:text-[10.5px]">
             <thead className="bg-[#0C3A5E] text-white">
               <tr>
                 <th className="px-3 py-2.5">Ítem</th>

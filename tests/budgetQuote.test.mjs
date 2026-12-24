@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseBudgetAiResponse } from '../backend/services/budgetAiService.js';
+import { buildSanitizedOfferPayload } from '../backend/services/offerLetterService.js';
 import { sanitizePublicQuote } from '../backend/lib/quoteHelpers.js';
 import {
   createQuoteSchema,
@@ -13,6 +14,7 @@ describe('parseBudgetAiResponse', () => {
 {
   "projectDescription": "Instalación integral de CCTV IP.",
   "objectives": "- Monitorear accesos",
+  "solution": "### Opción A\\n- Cámaras IP en red local",
   "scope": "- Provisión e instalación",
   "outOfScope": "- Obra civil"
 }
@@ -21,6 +23,7 @@ describe('parseBudgetAiResponse', () => {
     expect(result).toEqual({
       projectDescription: 'Instalación integral de CCTV IP.',
       objectives: '- Monitorear accesos',
+      solution: '### Opción A\n- Cámaras IP en red local',
       scope: '- Provisión e instalación',
       outOfScope: '- Obra civil',
     });
@@ -90,6 +93,7 @@ describe('sanitizePublicQuote', () => {
     const pub = sanitizePublicQuote(quote, {});
     expect(pub.documentType).toBe('PRESUPUESTO');
     expect(pub.objectives).toBe('- Objetivo 1');
+    expect(pub.combineOptionTotals).toBe(false);
     expect(pub.paymentTerms).toBe('50% anticipo / 50% contra entrega');
     expect(pub.deliveryTime).toBe('10 días hábiles');
     expect(pub.warrantyTerms).toBe('12 meses');
@@ -122,5 +126,46 @@ describe('quoteSchemas', () => {
       total: 242,
     });
     expect(parsed.objectives).toBe('- Reducir mermas');
+  });
+});
+
+describe('buildSanitizedOfferPayload multi-option handling', () => {
+  const baseInput = {
+    currency: 'USD',
+    items: [
+      {
+        descripcion: 'Opción A',
+        cantidad: 1,
+        optionGroup: 'Opción 1',
+        precioUnitario: 100,
+        ivaPct: 21,
+        totalLinea: 121,
+      },
+      {
+        descripcion: 'Opción B',
+        cantidad: 1,
+        optionGroup: 'Opción 2',
+        precioUnitario: 200,
+        ivaPct: 21,
+        totalLinea: 242,
+      },
+    ],
+    subtotal: 300,
+    totalIva: 63,
+    total: 363,
+  };
+
+  it('omits combined solucionIntegral when combineOptionTotals is false', () => {
+    const payload = buildSanitizedOfferPayload({ ...baseInput, combineOptionTotals: false }, {});
+    expect(payload.tipoOpciones).toBe('ALTERNATIVAS_EXCLUYENTES');
+    expect(payload.resumenComparativo.solucionIntegral).toBeUndefined();
+    expect(payload.totales).toBeUndefined();
+  });
+
+  it('includes solucionIntegral when combineOptionTotals is true', () => {
+    const payload = buildSanitizedOfferPayload({ ...baseInput, combineOptionTotals: true }, {});
+    expect(payload.tipoOpciones).toBe('MODULOS_ACUMULABLES');
+    expect(payload.resumenComparativo.solucionIntegral.total).toBe(363);
+    expect(payload.totales.total).toBe(363);
   });
 });

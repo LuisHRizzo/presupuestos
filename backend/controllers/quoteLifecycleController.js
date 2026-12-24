@@ -1,5 +1,5 @@
 import prisma from '../lib/prisma.js';
-import { canViewRealCosts } from '../lib/pricing.js';
+import { canViewRealCosts, getEffectiveQuoteItems, round2 } from '../lib/pricing.js';
 import { logAudit } from '../lib/audit.js';
 import { cloneSchema, managerApproveSchema, statusSchema } from '../validators/quoteSchemas.js';
 import {
@@ -28,7 +28,12 @@ export async function updateQuoteStatus(req, res) {
     const updated = await prisma.$transaction(async (tx) => {
       const quote = await tx.quote.update({
         where: { id },
-        data: { status: parsed.data.status },
+        data: {
+          status: parsed.data.status,
+          ...(parsed.data.selectedOptionGroup !== undefined
+            ? { selectedOptionGroup: parsed.data.selectedOptionGroup?.trim() || null }
+            : {}),
+        },
         include: {
           client: true,
           opportunity: { select: { id: true, title: true, stage: true } },
@@ -55,13 +60,18 @@ export async function updateQuoteStatus(req, res) {
               },
             });
           } else if (parsed.data.status === 'APPROVED') {
+            const effectiveItems = getEffectiveQuoteItems(quote);
+            const effectiveTotal =
+              quote.selectedOptionGroup && !quote.combineOptionTotals
+                ? round2(effectiveItems.reduce((acc, it) => acc + (Number(it.totalLinea) || 0), 0))
+                : quote.total;
             await tx.opportunity.update({
               where: { id: opp.id },
               data: {
                 stage: 'GANADA',
                 probability: 100,
                 wonAt: opp.wonAt || new Date(),
-                estimatedAmount: quote.total,
+                estimatedAmount: effectiveTotal,
                 currency: quote.currency,
               },
             });
@@ -177,6 +187,8 @@ export async function cloneQuote(req, res) {
           paymentTerms: original.paymentTerms,
           deliveryTime: original.deliveryTime,
           warrantyTerms: original.warrantyTerms,
+          combineOptionTotals: Boolean(original.combineOptionTotals),
+          selectedOptionGroup: null,
           proposalData: original.proposalData ?? undefined,
           offerLetter: original.offerLetter,
           notes: original.notes,

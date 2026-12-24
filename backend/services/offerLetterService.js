@@ -126,8 +126,11 @@ export function buildSanitizedOfferPayload(input = {}, companyConfig = {}) {
     totalesPorOpcion = Array.from(groupMap.values());
   }
 
+  const combineOptionTotals = Boolean(input.combineOptionTotals);
+  let tipoOpciones = null;
   let resumenComparativo = null;
   if (totalesPorOpcion && totalesPorOpcion.length > 1) {
+    tipoOpciones = combineOptionTotals ? 'MODULOS_ACUMULABLES' : 'ALTERNATIVAS_EXCLUYENTES';
     const modulos = totalesPorOpcion.map((g, idx) => {
       const hasPrefix = /^[A-Z]\.\s/.test(g.opcion);
       const letra = hasPrefix ? g.opcion[0] : String.fromCharCode(65 + idx);
@@ -140,12 +143,16 @@ export function buildSanitizedOfferPayload(input = {}, companyConfig = {}) {
       };
     });
     resumenComparativo = {
-      solucionIntegral: {
-        alternativa: `Solución Integral (${modulos.map((m) => m.letra).join(' + ')})`,
-        subtotal: round2(Number(input.subtotal) || 0),
-        totalIva: round2(Number(input.totalIva) || 0),
-        total: round2(Number(input.total) || 0),
-      },
+      ...(combineOptionTotals
+        ? {
+            solucionIntegral: {
+              alternativa: `Solución Integral (${modulos.map((m) => m.letra).join(' + ')})`,
+              subtotal: round2(Number(input.subtotal) || 0),
+              totalIva: round2(Number(input.totalIva) || 0),
+              total: round2(Number(input.total) || 0),
+            },
+          }
+        : {}),
       modulos,
     };
   }
@@ -181,13 +188,18 @@ export function buildSanitizedOfferPayload(input = {}, companyConfig = {}) {
       notas: input.notes || '',
     },
     items,
+    ...(tipoOpciones ? { tipoOpciones } : {}),
     ...(totalesPorOpcion ? { totalesPorOpcion } : {}),
     ...(resumenComparativo ? { resumenComparativo } : {}),
-    totales: {
-      subtotal: Number(input.subtotal) || 0,
-      totalIva: Number(input.totalIva) || 0,
-      total: Number(input.total) || 0,
-    },
+    ...(totalesPorOpcion && totalesPorOpcion.length > 1 && !combineOptionTotals
+      ? {}
+      : {
+          totales: {
+            subtotal: Number(input.subtotal) || 0,
+            totalIva: Number(input.totalIva) || 0,
+            total: Number(input.total) || 0,
+          },
+        }),
   };
 }
 

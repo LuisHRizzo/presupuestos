@@ -84,6 +84,8 @@ export interface Quote {
   paymentTerms?: string | null;
   deliveryTime?: string | null;
   warrantyTerms?: string | null;
+  combineOptionTotals?: boolean;
+  selectedOptionGroup?: string | null;
   proposalData: ProposalData | null;
   offerLetter?: string | null;
   notes: string | null;
@@ -130,6 +132,8 @@ export interface PublicQuote {
   paymentTerms?: string | null;
   deliveryTime?: string | null;
   warrantyTerms?: string | null;
+  combineOptionTotals?: boolean;
+  selectedOptionGroup?: string | null;
   proposalData: ProposalData | null;
   offerLetter?: string | null;
   notes: string | null;

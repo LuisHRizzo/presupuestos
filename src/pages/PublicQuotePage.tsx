@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { FileDown, Printer } from 'lucide-react';
 import { formatDate } from '../lib/format';
 import { downloadOfferLetterDoc } from '../lib/docExport';
+import { downloadBudgetDoc } from '../lib/budgetDocExport';
 import { IotekLogo } from '../components/IotekLogo';
 import { OfferLetterMarkdown } from '../components/publicQuote/OfferLetterMarkdown';
 import { PublicBudgetView } from '../components/publicQuote/PublicBudgetView';
@@ -63,6 +64,14 @@ export function PublicQuotePage() {
           Documento Oficial • {quote.numero}
         </span>
         <div className="flex items-center gap-2">
+          {!isOfferLetterDoc && (
+            <button
+              onClick={() => downloadBudgetDoc(quote)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#0C3A5E] bg-white px-4 py-2 text-sm font-semibold text-[#0C3A5E] shadow-sm hover:bg-slate-50"
+            >
+              <FileDown className="h-4 w-4 text-[#29A8DC]" /> Descargar .doc
+            </button>
+          )}
           {isOfferLetterDoc && quote.offerLetter && (
             <button
               onClick={() =>

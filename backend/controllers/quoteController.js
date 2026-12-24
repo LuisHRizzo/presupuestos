@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts } from '../lib/pricing.js';
+import { syncDefaultProjectCommissions } from '../lib/commissionHelpers.js';
 import { logAudit } from '../lib/audit.js';
 import { pushQuoteToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 import {
@@ -214,6 +215,8 @@ export async function createQuote(req, res) {
           paymentTerms: data.paymentTerms || null,
           deliveryTime: data.deliveryTime || null,
           warrantyTerms: data.warrantyTerms || null,
+          combineOptionTotals: Boolean(data.combineOptionTotals),
+          selectedOptionGroup: data.selectedOptionGroup?.trim() || null,
           proposalData: data.proposalData ?? undefined,
           offerLetter: data.offerLetter || null,
           notes: data.notes || null,
@@ -354,6 +357,12 @@ export async function updateQuote(req, res) {
           ...(data.paymentTerms !== undefined ? { paymentTerms: data.paymentTerms } : {}),
           ...(data.deliveryTime !== undefined ? { deliveryTime: data.deliveryTime } : {}),
           ...(data.warrantyTerms !== undefined ? { warrantyTerms: data.warrantyTerms } : {}),
+          ...(data.combineOptionTotals !== undefined
+            ? { combineOptionTotals: Boolean(data.combineOptionTotals) }
+            : {}),
+          ...(data.selectedOptionGroup !== undefined
+            ? { selectedOptionGroup: data.selectedOptionGroup?.trim() || null }
+            : {}),
           ...(data.proposalData !== undefined ? { proposalData: data.proposalData } : {}),
           ...(data.offerLetter !== undefined ? { offerLetter: data.offerLetter } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
@@ -377,6 +386,19 @@ export async function updateQuote(req, res) {
         },
       });
     });
+
+    if (
+      updated.selectedOptionGroup !== existing.selectedOptionGroup ||
+      updated.combineOptionTotals !== existing.combineOptionTotals
+    ) {
+      const linkedProjects = await prisma.project.findMany({
+        where: { quoteId: updated.id, deletedAt: null },
+        select: { id: true },
+      });
+      for (const proj of linkedProjects) {
+        await syncDefaultProjectCommissions(proj.id, { recalculatePending: true });
+      }
+    }
 
     res.json(sanitizeQuoteForRole(updated, req.user.role));
   } catch (error) {
