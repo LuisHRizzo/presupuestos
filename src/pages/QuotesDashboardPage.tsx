@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Copy,
+  Download,
   ExternalLink,
   Plus,
   RefreshCw,
@@ -21,8 +22,11 @@ interface QuotesResponse extends PaginatedResponse<Quote> {
 
 export function QuotesDashboardPage() {
   const navigate = useNavigate();
-  const { isPrivileged } = useAuth();
+  const { isPrivileged, user } = useAuth();
+  const canPullDolibarr = user?.role === 'ADMIN' || user?.role === 'PM';
   const [syncingQuoteId, setSyncingQuoteId] = useState<number | null>(null);
+  const [pullingDolibarr, setPullingDolibarr] = useState(false);
+  const [dolibarrFeedback, setDolibarrFeedback] = useState('');
   const [dolibarrError, setDolibarrError] = useState('');
   const [data, setData] = useState<QuotesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +86,32 @@ export function QuotesDashboardPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const handlePullFromDolibarr = async () => {
+    setPullingDolibarr(true);
+    setDolibarrError('');
+    setDolibarrFeedback('');
+    try {
+      const res = await api.post<{
+        fetched: number;
+        created: number;
+        updated: number;
+        errors: Array<{ ref: string; error: string }>;
+      }>('/api/dolibarr/quotes/sync-pull', {});
+      setDolibarrFeedback(
+        `Presupuestos importados (${res.fetched} en Dolibarr): +${res.created} nuevos, ${res.updated} actualizados${
+          res.errors.length > 0 ? `, ${res.errors.length} con error` : ''
+        }.`,
+      );
+      await loadQuotes();
+    } catch (err) {
+      setDolibarrError(
+        err instanceof Error ? err.message : 'Error importando presupuestos desde Dolibarr',
+      );
+    } finally {
+      setPullingDolibarr(false);
+    }
+  };
+
   const summary = data?.summary ?? { DRAFT: 0, SENT: 0, APPROVED: 0, REJECTED: 0, EXPIRED: 0 };
 
   return (
@@ -91,14 +121,38 @@ export function QuotesDashboardPage() {
           <h1 className="text-2xl font-bold text-[#112240]">Presupuestos y Propuestas</h1>
           <p className="text-sm text-slate-500">Historial, estados y seguimiento comercial</p>
         </div>
-        <Link
-          to="/quotes/new"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00a3e0] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#008ec4]"
-        >
-          <Plus className="h-4 w-4" />
-          Nuevo Presupuesto
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canPullDolibarr && (
+            <button
+              type="button"
+              disabled={pullingDolibarr}
+              onClick={handlePullFromDolibarr}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#29A8DC] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#0C3A5E] transition hover:bg-sky-50 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4 text-[#29A8DC]" />
+              {pullingDolibarr ? 'Importando...' : 'Importar de Dolibarr'}
+            </button>
+          )}
+          <Link
+            to="/quotes/new"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00a3e0] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#008ec4]"
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo Presupuesto
+          </Link>
+        </div>
       </div>
+
+      {dolibarrFeedback && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+          {dolibarrFeedback}
+        </div>
+      )}
+      {dolibarrError && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+          {dolibarrError}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

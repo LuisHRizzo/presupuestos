@@ -6,6 +6,7 @@ import {
   pushQuoteHandler,
   pushProjectHandler,
   syncPushQuotesHandler,
+  syncPullQuotesHandler,
   syncPushProjectsHandler,
   syncPullProjectsHandler,
   syncPushCatalogHandler,
@@ -36,10 +37,17 @@ export function registerDolibarrRoutes(app) {
   );
   app.post('/api/dolibarr/clients/:id/push', requireAuth, requireRole('ADMIN'), pushClientHandler);
   app.post(
+    '/api/dolibarr/quotes/sync-pull',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    syncPullQuotesHandler,
+  );
+  app.post(
     '/api/dolibarr/quotes/sync-push',
     requireAuth,
     requireRole('ADMIN'),
     syncPushQuotesHandler,
+    syncPullQuotesHandler,
   );
   app.post(
     '/api/dolibarr/projects/sync-push',

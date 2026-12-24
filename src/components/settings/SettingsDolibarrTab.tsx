@@ -210,6 +210,28 @@ export function SettingsDolibarrTab({
             onClick={() =>
               runAction(async () => {
                 const res = await api.post<{
+                  fetched: number;
+                  created: number;
+                  updated: number;
+                  errors: Array<{ ref: string; error: string }>;
+                }>('/api/dolibarr/quotes/sync-pull', {});
+                return `Presupuestos importados (${res.fetched} en Dolibarr): +${res.created} nuevos, ${res.updated} vinculados/actualizados${
+                  res.errors.length > 0 ? `, ${res.errors.length} con error` : ''
+                }.`;
+              }, 'Error importando presupuestos')
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#29A8DC] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2295c4] disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Importar Presupuestos desde Dolibarr
+          </button>
+
+          <button
+            type="button"
+            disabled={dolibarrBusy}
+            onClick={() =>
+              runAction(async () => {
+                const res = await api.post<{
                   total: number;
                   pushed: number;
                   errors: Array<{ numero: string; error: string }>;

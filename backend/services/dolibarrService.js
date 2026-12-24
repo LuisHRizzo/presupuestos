@@ -23,6 +23,7 @@ export {
   pushProjectToDolibarr,
   pushQuoteToDolibarr,
 } from './dolibarr/commercial.js';
+export { pullQuotesFromDolibarr } from './dolibarr/quotePull.js';
 
 export {
   pullCatalogFromDolibarr,

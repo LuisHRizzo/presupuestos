@@ -5,6 +5,7 @@ import {
   pullClientsFromDolibarr,
   pullInvoicesFromDolibarr,
   pullProjectsFromDolibarr,
+  pullQuotesFromDolibarr,
   pullSuppliersFromDolibarr,
   pullUsersFromDolibarr,
   pushAllCatalogToDolibarr,
@@ -130,6 +131,23 @@ export async function pushProjectHandler(req, res) {
       entityId: id,
       projectId: id,
       summary: `${req.user.nombre} envió proyecto #${id} a Dolibarr (#${result.dolibarrId})`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/quotes/sync-pull ────────────────
+export async function syncPullQuotesHandler(req, res) {
+  try {
+    const result = await pullQuotesFromDolibarr({ userId: req.user.id });
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'QUOTE',
+      summary: `${req.user.nombre} importó presupuestos desde Dolibarr (+${result.created} nuevos, ${result.updated} actualizados)`,
     });
 
     res.json(result);
