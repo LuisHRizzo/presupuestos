@@ -1,0 +1,33 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+
+default:
+  tags:
+    - iotek-images
+
+stages: [verify, package]
+
+verify:
+  stage: verify
+  image: node:22-bookworm
+  script:
+    - npm ci
+    - npm --prefix backend ci
+    - npm --prefix backend run db:generate
+    - npm run typecheck
+    - npm test
+
+images:
+  stage: package
+  image: docker:29-cli
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  script:
+    - sh scripts/images.sh
+  artifacts:
+    paths:
+      - compose.deploy.yml
+      - release.env
+    expire_in: 90 days

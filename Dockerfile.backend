@@ -4,13 +4,13 @@
 # IMPORTANTE: Usar node:20 (Debian) en lugar de Alpine.
 # Prisma necesita OpenSSL y glibc. Alpine usa musl y no
 # incluye OpenSSL, lo que hace que el schema engine falle.
-FROM node:20
+FROM node:22-bookworm
 
 WORKDIR /app
 
 # Instalar dependencias
 COPY backend/package*.json ./
-RUN npm install
+RUN npm ci
 
 # Copiar schema de Prisma y generar el cliente
 COPY backend/prisma ./prisma

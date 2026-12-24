@@ -23,15 +23,14 @@ async function seedInitialAdmin() {
     return;
   }
 
-  const email = (process.env.ADMIN_EMAIL || 'admin@iotek.local').trim().toLowerCase();
+  const email = (process.env.ADMIN_EMAIL || 'admin@iotek.com.ar').trim().toLowerCase();
   const nombre = (process.env.ADMIN_NAME || 'Administrador IOTEK').trim();
-  const passwordPlain = process.env.ADMIN_PASSWORD || 'Admin1234!';
+  const passwordPlain = process.env.ADMIN_PASSWORD;
+  if (!passwordPlain) throw new Error('ADMIN_PASSWORD is required for initial setup');
   const password = await bcrypt.hash(passwordPlain, 10);
 
-  await prisma.user.upsert({
-    where: { email },
-    update: { role: 'ADMIN', activo: true },
-    create: {
+  await prisma.user.create({
+    data: {
       nombre,
       email,
       password,
