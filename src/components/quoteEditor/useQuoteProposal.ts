@@ -14,6 +14,7 @@ export function useQuoteProposal({
   modalidad,
   currency,
   projectName,
+  combineOptionTotals,
   clients,
   clientId,
   computed,
@@ -28,6 +29,7 @@ export function useQuoteProposal({
   modalidad: SaleMode;
   currency: Currency;
   projectName: string;
+  combineOptionTotals: boolean;
   clients: Client[];
   clientId: number | '';
   computed: ComputedQuotePreview;
@@ -152,15 +154,17 @@ export function useQuoteProposal({
         outOfScope,
         solution,
         notes,
+        combineOptionTotals,
         clients,
         clientId,
         computed,
       });
       if (res.projectDescription) setProjectDescription(res.projectDescription);
       if (res.objectives) setObjectives(res.objectives);
+      if (res.solution) setSolution(res.solution);
       if (res.scope) setScope(res.scope);
       if (res.outOfScope) setOutOfScope(res.outOfScope);
-      showToast('Contenido del presupuesto redactado con IA. Revisalo y guardá los cambios.');
+      showToast('Propuesta redactada con IA. Podés editar cualquier sección antes de guardar.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error redactando contenido con IA');
     } finally {

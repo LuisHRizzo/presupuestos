@@ -128,6 +128,7 @@ export interface FinancialSummary {
   iibbRatePct: number;
   iibbEstimated: number;
   iibbRetPer: number;
+  iibbBalance?: number;
   iibbNetPayable: number;
   gananciasRatePct: number;
   fiscalProfit: number;
@@ -166,6 +167,7 @@ export interface FinanceOverviewResponse {
     purchasesNet: number;
     informalExpenses: number;
     ivaBalance: number;
+    iibbBalance?: number;
     iibbNetPayable: number;
     gananciasNetPayable: number;
     realNetResult: number;
@@ -176,6 +178,7 @@ export interface FinanceOverviewResponse {
     purchasesNet: number;
     informalExpenses: number;
     ivaBalance: number;
+    iibbBalance?: number;
     iibbNetPayable: number;
     gananciasNetPayable: number;
     realNetResult: number;

@@ -67,10 +67,14 @@ export interface CommissionsOverviewResponse {
   defaultUsdRate?: number;
   summaryByUser: CommissionUserSummary[];
   projectBase?: {
+    quoteId?: number | null;
     currency: Currency;
     totalCost: number;
     totalBeforeIotekMarkup: number;
     extraBaseAmount: number;
     exchangeRate?: number;
+    selectedOptionGroup?: string | null;
+    availableOptionGroups?: string[];
+    combineOptionTotals?: boolean;
   } | null;
 }

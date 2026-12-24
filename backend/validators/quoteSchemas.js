@@ -26,6 +26,7 @@ export const quoteItemInputSchema = z.object({
 export const createQuoteSchema = z.object({
   clientId: z.coerce.number().int().positive().nullable().optional(),
   opportunityId: z.coerce.number().int().positive().nullable().optional(),
+  userId: z.coerce.number().int().positive().optional(),
   documentType: z.enum(DOCUMENT_TYPES).default('PRESUPUESTO'),
   modalidad: z.enum(SALE_MODES).default('IOTEC'),
   currency: z.enum(CURRENCIES).default('USD'),
@@ -41,6 +42,8 @@ export const createQuoteSchema = z.object({
   paymentTerms: z.string().trim().max(500).nullable().optional(),
   deliveryTime: z.string().trim().max(500).nullable().optional(),
   warrantyTerms: z.string().trim().max(1000).nullable().optional(),
+  combineOptionTotals: z.boolean().default(false),
+  selectedOptionGroup: z.string().trim().max(80).nullable().optional(),
   proposalData: z.record(z.unknown()).nullable().optional(),
   offerLetter: z.string().nullable().optional(),
   notes: z.string().trim().nullable().optional(),
@@ -59,6 +62,7 @@ export const updateQuoteSchema = createQuoteSchema.partial().extend({
 
 export const statusSchema = z.object({
   status: z.enum(QUOTE_STATUSES),
+  selectedOptionGroup: z.string().trim().max(80).nullable().optional(),
 });
 
 export const cloneSchema = z.object({
@@ -76,6 +80,8 @@ export const generateOfferLetterSchema = z.object({
   outOfScope: z.string().nullable().optional(),
   solution: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  combineOptionTotals: z.boolean().default(false),
+  selectedOptionGroup: z.string().trim().max(80).nullable().optional(),
   client: z
     .object({
       nombre: z.string().optional(),

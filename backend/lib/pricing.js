@@ -134,22 +134,63 @@ export function sanitizeServiceForRole(
 }
 
 /**
+ * Devuelve los nombres únicos no vacíos de optionGroup en orden de aparición.
+ */
+export function getQuoteOptionGroups(items = []) {
+  const seen = new Set();
+  const groups = [];
+  for (const item of items || []) {
+    const g = (item?.optionGroup || '').trim();
+    if (g && !seen.has(g)) {
+      seen.add(g);
+      groups.push(g);
+    }
+  }
+  return groups;
+}
+
+/**
+ * Devuelve los ítems efectivos del presupuesto según selectedOptionGroup y combineOptionTotals.
+ * Si no hay opción seleccionada o se combinan totales, devuelve todos los ítems.
+ * Si la opción seleccionada no coincide con ningún ítem, hace fallback a todos los ítems.
+ */
+export function getEffectiveQuoteItems(quote) {
+  const items = quote?.items || [];
+  const selected = (quote?.selectedOptionGroup || '').trim();
+  if (!selected || quote?.combineOptionTotals) {
+    return items;
+  }
+  const filtered = items.filter((item) => (item?.optionGroup || '').trim() === selected);
+  return filtered.length > 0 ? filtered : items;
+}
+
+/**
  * Calcula la base comisionable de un presupuesto:
  * Suma por ítem del valor de referencia (precioReferenciaUsd * cantidad),
  * antes de aplicar el markup único de Iotek (sellerMarkupPct) e IVA.
+ * Respeta selectedOptionGroup cuando existe y combineOptionTotals es false.
  */
 export function calcQuoteCommissionBase(quote) {
   if (!quote) {
-    return { currency: 'USD', totalCost: 0, totalBeforeIotekMarkup: 0, extraBaseAmount: 0 };
+    return {
+      currency: 'USD',
+      totalCost: 0,
+      totalBeforeIotekMarkup: 0,
+      extraBaseAmount: 0,
+      selectedOptionGroup: null,
+      availableOptionGroups: [],
+      combineOptionTotals: false,
+    };
   }
 
   const currency = quote.currency === 'ARS' ? 'ARS' : 'USD';
   const rate = currency === 'ARS' ? Number(quote.exchangeRate) || 1 : 1;
+  const effectiveItems = getEffectiveQuoteItems(quote);
 
   let totalCostUsd = 0;
   let totalBeforeIotekUsd = 0;
 
-  for (const item of quote.items || []) {
+  for (const item of effectiveItems) {
     const qty = Math.max(parseInt(item.cantidad, 10) || 1, 1);
     const costUsd = Number(item.costoBaseUsd) || 0;
     const refUsd = Number(item.precioReferenciaUsd) || 0;
@@ -165,6 +206,9 @@ export function calcQuoteCommissionBase(quote) {
     totalCost: round2(totalCostUsd * rate),
     totalBeforeIotekMarkup,
     extraBaseAmount: totalBeforeIotekMarkup,
+    selectedOptionGroup: (quote.selectedOptionGroup || '').trim() || null,
+    availableOptionGroups: getQuoteOptionGroups(quote.items || []),
+    combineOptionTotals: Boolean(quote.combineOptionTotals),
   };
 }
 

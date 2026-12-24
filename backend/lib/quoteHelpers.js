@@ -129,6 +129,8 @@ export function sanitizePublicQuote(quote, companyConfig = {}) {
     paymentTerms: quote.paymentTerms ?? null,
     deliveryTime: quote.deliveryTime ?? null,
     warrantyTerms: quote.warrantyTerms ?? null,
+    combineOptionTotals: Boolean(quote.combineOptionTotals),
+    selectedOptionGroup: quote.selectedOptionGroup ?? null,
     proposalData: quote.proposalData,
     offerLetter: quote.offerLetter,
     notes: quote.notes,

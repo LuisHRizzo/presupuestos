@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import prisma from './prisma.js';
-import { round2 } from './pricing.js';
+import { getEffectiveQuoteItems, round2 } from './pricing.js';
 import {
   CURRENCIES,
   PROJECT_STATUSES,
@@ -88,10 +88,16 @@ export async function resolveProjectCreationInputs(data) {
     data.name || sourceQuote?.projectName || sourceOpportunity?.title || 'Proyecto sin título';
   const resolvedCurrency =
     data.currency || sourceQuote?.currency || sourceOpportunity?.currency || 'USD';
+  const effectiveItems = sourceQuote ? getEffectiveQuoteItems(sourceQuote) : [];
+  const effectiveQuoteTotal =
+    sourceQuote?.selectedOptionGroup && !sourceQuote?.combineOptionTotals
+      ? round2(effectiveItems.reduce((acc, it) => acc + (Number(it.totalLinea) || 0), 0))
+      : (sourceQuote?.total ?? null);
+
   const resolvedBudget =
     data.budgetAmount !== undefined
       ? round2(data.budgetAmount)
-      : round2(sourceQuote?.total ?? sourceOpportunity?.estimatedAmount ?? 0);
+      : round2(effectiveQuoteTotal ?? sourceOpportunity?.estimatedAmount ?? 0);
   const resolvedScope = data.scope !== undefined ? data.scope : (sourceQuote?.scope ?? null);
   const resolvedOutOfScope =
     data.outOfScope !== undefined ? data.outOfScope : (sourceQuote?.outOfScope ?? null);
@@ -99,16 +105,16 @@ export async function resolveProjectCreationInputs(data) {
   let resolvedEstimatedHours = data.estimatedHours ?? 0;
   const materialsToCreate = [];
 
-  if (sourceQuote?.items?.length) {
+  if (effectiveItems.length) {
     if (data.estimatedHours === undefined) {
       resolvedEstimatedHours = round2(
-        sourceQuote.items
+        effectiveItems
           .filter((it) => it.itemType === 'SERVICE')
           .reduce((acc, it) => acc + estimateHoursFromServiceItem(it), 0),
       );
     }
 
-    const productIds = sourceQuote.items.map((it) => it.productId).filter((pid) => Boolean(pid));
+    const productIds = effectiveItems.map((it) => it.productId).filter((pid) => Boolean(pid));
     const [products, suppliers] = await Promise.all([
       productIds.length > 0
         ? prisma.product.findMany({
@@ -125,7 +131,7 @@ export async function resolveProjectCreationInputs(data) {
     const productProviderMap = new Map(products.map((p) => [p.id, p.proveedor]));
     const supplierMap = new Map(suppliers.map((s) => [s.nombre.trim().toUpperCase(), s.id]));
 
-    for (const item of sourceQuote.items) {
+    for (const item of effectiveItems) {
       if (item.itemType === 'PRODUCT') {
         const provName = item.productId ? productProviderMap.get(item.productId) : null;
         const matchedSupplierId = provName

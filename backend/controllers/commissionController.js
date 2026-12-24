@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import prisma from '../lib/prisma.js';
 import {
   calcCommissionAmount,
   calcQuoteCommissionBase,
   canViewRealCosts,
+  getQuoteOptionGroups,
   round2,
 } from '../lib/pricing.js';
 import { diffFields, logAudit } from '../lib/audit.js';
@@ -97,9 +99,16 @@ export async function listCommissions(req, res) {
               totalCost: 0,
               totalBeforeIotekMarkup: 0,
               extraBaseAmount: 0,
+              selectedOptionGroup: null,
+              availableOptionGroups: [],
+              combineOptionTotals: false,
             };
         const projectRate = resolveCommissionExchangeRate({ project }, defaultUsdRate);
-        projectBase = { ...base, exchangeRate: projectRate };
+        projectBase = {
+          ...base,
+          quoteId: project.quote?.id ?? null,
+          exchangeRate: projectRate,
+        };
       }
     }
 
@@ -389,6 +398,64 @@ export async function syncAllCommissions(req, res) {
       projectsProcessed: projects.length,
       created: totalCreated,
       updated: totalUpdated,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
+const selectCommissionOptionSchema = z.object({
+  selectedOptionGroup: z.string().trim().max(80).nullable(),
+});
+
+// ── PATCH /api/projects/:id/commissions/option ─────────
+export async function updateProjectCommissionOption(req, res) {
+  try {
+    const projectId = parseInt(req.params.id, 10);
+    if (Number.isNaN(projectId)) return res.status(400).json({ error: 'ID de proyecto inválido.' });
+
+    const parsed = selectCommissionOptionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Datos inválidos.' });
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, deletedAt: null },
+      include: { quote: { include: { items: true } } },
+    });
+    if (!project) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (!project.quote) {
+      return res.status(400).json({ error: 'Este proyecto no tiene un presupuesto asociado.' });
+    }
+
+    const nextOption = parsed.data.selectedOptionGroup?.trim() || null;
+    if (nextOption) {
+      const available = getQuoteOptionGroups(project.quote.items || []);
+      if (!available.includes(nextOption)) {
+        return res
+          .status(400)
+          .json({ error: 'La opción seleccionada no existe en el presupuesto.' });
+      }
+    }
+
+    await prisma.quote.update({
+      where: { id: project.quote.id },
+      data: { selectedOptionGroup: nextOption },
+    });
+
+    const syncResult = await syncDefaultProjectCommissions(projectId, { recalculatePending: true });
+
+    await logAudit(req, {
+      action: 'UPDATE',
+      entityType: 'PROJECT_COMMISSION',
+      entityId: projectId,
+      entityLabel: project.code,
+      summary: `${req.user.nombre} seleccionó la opción "${nextOption || 'Todas'}" del presupuesto ${project.quote.numero} para comisiones`,
+    });
+
+    res.json({
+      selectedOptionGroup: nextOption,
+      ...syncResult,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

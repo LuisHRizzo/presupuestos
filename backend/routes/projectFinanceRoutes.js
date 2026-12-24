@@ -40,6 +40,7 @@ import {
   updateCommission,
   deleteCommission,
   syncAllCommissions,
+  updateProjectCommissionOption,
 } from '../controllers/commissionController.js';
 import {
   uploadInvoiceAttachment,
@@ -181,6 +182,12 @@ export function registerProjectFinanceRoutes(app) {
     requireAuth,
     requireRole('ADMIN', 'PM'),
     upsertProjectCommission,
+  );
+  app.patch(
+    '/api/projects/:id/commissions/option',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    updateProjectCommissionOption,
   );
   app.patch('/api/commissions/:id', requireAuth, requireRole('ADMIN'), updateCommission);
   app.delete('/api/commissions/:id', requireAuth, requireRole('ADMIN'), deleteCommission);

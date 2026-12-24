@@ -170,8 +170,8 @@ export function DeliveryNotePrintPage() {
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-lg border border-slate-300">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto rounded-lg border border-slate-300 print:overflow-visible">
+            <table className="w-full text-left text-xs print:text-[10.5px]">
               <thead className="bg-[#0C3A5E] text-white">
                 <tr>
                   <th className="px-2.5 py-2.5 text-center">Ítem</th>

@@ -12,6 +12,7 @@ import { QuoteBudgetSection } from '../components/quoteEditor/QuoteBudgetSection
 import { QuoteQuickClientModal } from '../components/quoteEditor/QuoteQuickClientModal';
 import { computeQuotePreview, type DraftLine } from '../components/quoteEditor/types';
 import {
+  buildBudgetPreviewQuote,
   buildQuotePayload,
   createKitDraftLines,
   createPastedDraftLines,
@@ -19,6 +20,7 @@ import {
   createServiceDraftLine,
   mapQuoteItemsToDraftLines,
 } from '../components/quoteEditor/quoteHelpers';
+import { downloadBudgetDoc } from '../lib/budgetDocExport';
 import {
   saveQuoteRequest,
   toggleManagerApproveRequest,
@@ -39,8 +41,8 @@ export function QuoteEditorPage() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  const { clients, setClients, services, kits, knownProviders, setKnownProviders } =
-    useQuoteCatalogs();
+  const { clients, setClients, services, kits, knownProviders, setKnownProviders, owners } =
+    useQuoteCatalogs(isPrivileged);
 
   const [numero, setNumero] = useState('');
   const [shareToken, setShareToken] = useState('');
@@ -58,7 +60,10 @@ export function QuoteEditorPage() {
     const raw = Number(searchParams.get('clientId'));
     return raw && !Number.isNaN(raw) ? raw : '';
   });
+  const [ownerUserId, setOwnerUserId] = useState<number | ''>(() => user?.id ?? '');
   const [documentType, setDocumentType] = useState<QuoteDocumentType>('PRESUPUESTO');
+  const [combineOptionTotals, setCombineOptionTotals] = useState(false);
+  const [selectedOptionGroup, setSelectedOptionGroup] = useState<string>('');
   const [modalidad, setModalidad] = useState<SaleMode>('IOTEC');
   const [currency, setCurrency] = useState<Currency>('USD');
   const [exchangeRate, setExchangeRate] = useState<number>(config?.defaultUsdRate ?? 1200);
@@ -100,6 +105,7 @@ export function QuoteEditorPage() {
     modalidad,
     currency,
     projectName,
+    combineOptionTotals,
     clients,
     clientId,
     computed,
@@ -109,6 +115,83 @@ export function QuoteEditorPage() {
     setError,
     showToast,
   });
+
+  const optionGroups = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const l of lines) {
+      const g = l.optionGroup?.trim();
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        list.push(g);
+      }
+    }
+    return list;
+  }, [lines]);
+
+  const hasMultiGroups = optionGroups.length > 1;
+
+  const previewQuote = useMemo(() => {
+    const selectedClient = clients.find((c) => c.id === Number(clientId)) || null;
+    const ownerObj = owners.find((o) => o.id === Number(ownerUserId));
+    return buildBudgetPreviewQuote({
+      numero,
+      modalidad,
+      currency,
+      exchangeRate,
+      projectName,
+      projectDescription: proposal.projectDescription,
+      objectives: proposal.objectives,
+      solution: proposal.solution,
+      scope: proposal.scope,
+      outOfScope: proposal.outOfScope,
+      paymentTerms: proposal.paymentTerms,
+      deliveryTime: proposal.deliveryTime,
+      warrantyTerms: proposal.warrantyTerms,
+      combineOptionTotals,
+      notes: proposal.notes,
+      validUntil: proposal.validUntil,
+      selectedClient,
+      agente: ownerObj
+        ? { nombre: ownerObj.nombre, email: ownerObj.email }
+        : user
+          ? { nombre: user.nombre, email: user.email }
+          : null,
+      company: {
+        companyName: config?.companyName || 'IOTEK SOLUCIONES S.A.',
+        companyTagline:
+          config?.companyTagline || 'Soluciones en Seguridad, Control de Accesos y Domótica',
+        companyCuit: config?.companyCuit || '30-71830403-9',
+        companyAddress:
+          config?.companyAddress || 'Ciudad Autónoma de Buenos Aires, República Argentina',
+      },
+      computed,
+    });
+  }, [
+    numero,
+    modalidad,
+    currency,
+    exchangeRate,
+    projectName,
+    proposal.projectDescription,
+    proposal.objectives,
+    proposal.solution,
+    proposal.scope,
+    proposal.outOfScope,
+    proposal.paymentTerms,
+    proposal.deliveryTime,
+    proposal.warrantyTerms,
+    combineOptionTotals,
+    proposal.notes,
+    proposal.validUntil,
+    clients,
+    clientId,
+    owners,
+    ownerUserId,
+    user,
+    config,
+    computed,
+  ]);
 
   const hydrateRef = useRef(proposal.hydrateFromQuote);
   hydrateRef.current = proposal.hydrateFromQuote;
@@ -126,7 +209,10 @@ export function QuoteEditorPage() {
         setManagerApproved(Boolean(q.managerApproved));
         setManagerApprovedByName(q.managerApprovedBy?.nombre ?? '');
         setClientId(q.clientId ?? '');
+        setOwnerUserId(q.userId ?? '');
         setDocumentType(q.documentType ?? 'PRESUPUESTO');
+        setCombineOptionTotals(Boolean(q.combineOptionTotals));
+        setSelectedOptionGroup(q.selectedOptionGroup ?? '');
         setModalidad(q.modalidad);
         setCurrency(q.currency);
         setExchangeRate(q.exchangeRate > 1 ? q.exchangeRate : (config?.defaultUsdRate ?? 1200));
@@ -155,6 +241,7 @@ export function QuoteEditorPage() {
       const payload = buildQuotePayload({
         clientId,
         opportunityId,
+        ownerUserId,
         documentType,
         modalidad,
         currency,
@@ -171,6 +258,8 @@ export function QuoteEditorPage() {
         paymentTerms: proposal.paymentTerms,
         deliveryTime: proposal.deliveryTime,
         warrantyTerms: proposal.warrantyTerms,
+        combineOptionTotals,
+        selectedOptionGroup: selectedOptionGroup.trim() || null,
         validUntil: proposal.validUntil,
         proposalData: proposal.proposalData,
         offerLetter: proposal.offerLetter,
@@ -293,6 +382,9 @@ export function QuoteEditorPage() {
         isPrivileged={isPrivileged}
         referenceMarkupPct={referenceMarkupPct}
         onChangeReferenceMarkupPct={setReferenceMarkupPct}
+        ownerUserId={ownerUserId}
+        owners={owners}
+        onChangeOwnerUserId={setOwnerUserId}
       />
 
       <QuoteItemAdderPanel
@@ -355,6 +447,8 @@ export function QuoteEditorPage() {
           onChangeProjectDescription={proposal.setProjectDescription}
           objectives={proposal.objectives}
           onChangeObjectives={proposal.setObjectives}
+          solution={proposal.solution}
+          onChangeSolution={proposal.setSolution}
           scope={proposal.scope}
           onChangeScope={proposal.setScope}
           outOfScope={proposal.outOfScope}
@@ -369,7 +463,15 @@ export function QuoteEditorPage() {
           onChangeWarrantyTerms={proposal.setWarrantyTerms}
           notes={proposal.notes}
           onChangeNotes={proposal.setNotes}
+          hasMultiGroups={hasMultiGroups}
+          optionGroups={optionGroups}
+          combineOptionTotals={combineOptionTotals}
+          onChangeCombineOptionTotals={setCombineOptionTotals}
+          selectedOptionGroup={selectedOptionGroup}
+          onChangeSelectedOptionGroup={setSelectedOptionGroup}
+          previewQuote={previewQuote}
           onGenerateBudgetContent={proposal.handleGenerateBudgetContent}
+          onDownloadBudgetDoc={() => downloadBudgetDoc(previewQuote)}
         />
       ) : (
         <QuoteProposalSection

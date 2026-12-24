@@ -196,7 +196,8 @@ export function computeSummaryInCurrency(project, targetCurrency, fallbackUsdRat
 
   const ivaBalance = ivaDebito - ivaCredito - ivaRetPer;
   const iibbEstimated = Math.max(0, invoicedNet) * (iibbRate / 100);
-  const iibbNetPayable = Math.max(0, iibbEstimated - iibbRetPer);
+  const iibbBalance = iibbEstimated - iibbRetPer;
+  const iibbNetPayable = Math.max(0, iibbBalance);
 
   const fiscalProfit = invoicedNet - purchasesNet - iibbNetPayable;
   const gananciasEstimated = Math.max(0, fiscalProfit) * (gananciasRate / 100);
@@ -227,6 +228,7 @@ export function computeSummaryInCurrency(project, targetCurrency, fallbackUsdRat
     iibbRatePct: iibbRate,
     iibbEstimated: round2(iibbEstimated),
     iibbRetPer: round2(iibbRetPer),
+    iibbBalance: round2(iibbBalance),
     iibbNetPayable: round2(iibbNetPayable),
     gananciasRatePct: gananciasRate,
     fiscalProfit: round2(fiscalProfit),

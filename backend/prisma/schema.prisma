@@ -446,9 +446,11 @@ model Quote {
   scope              String?
   outOfScope         String?
   solution           String?
-  paymentTerms       String?
-  deliveryTime       String?
-  warrantyTerms      String?
+  paymentTerms        String?
+  deliveryTime        String?
+  warrantyTerms       String?
+  combineOptionTotals Boolean           @default(false)
+  selectedOptionGroup String?
   proposalData       Json?
   offerLetter        String?
   notes              String?

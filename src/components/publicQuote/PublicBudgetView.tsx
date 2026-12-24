@@ -7,34 +7,36 @@ interface PublicBudgetViewProps {
   quote: PublicQuote;
 }
 
-function renderMultilineContent(text: string) {
+function renderFormattedText(text: string) {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  const hasBullets = lines.some((l) => /^[-*•]\s+/.test(l));
-
-  if (!hasBullets) {
-    return <p className="whitespace-pre-line text-slate-700">{text}</p>;
-  }
 
   return (
-    <ul className="space-y-1 text-slate-700">
+    <div className="space-y-2 text-xs leading-relaxed text-slate-700">
       {lines.map((line, idx) => {
-        const isBullet = /^[-*•]\s+/.test(line);
-        const clean = line.replace(/^[-*•]\s+/, '');
-        return isBullet ? (
-          <li key={idx} className="flex items-start gap-2">
-            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#29A8DC]" />
-            <span>{clean}</span>
-          </li>
-        ) : (
-          <li key={idx} className="font-medium text-[#071A2B]">
-            {clean}
-          </li>
-        );
+        if (line.startsWith('### ')) {
+          return (
+            <h4
+              key={idx}
+              className="font-display pt-2 text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E] first:pt-0"
+            >
+              {line.slice(4)}
+            </h4>
+          );
+        }
+        if (/^[-*•]\s+/.test(line)) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#29A8DC]" />
+              <span>{line.replace(/^[-*•]\s+/, '')}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{line}</p>;
       })}
-    </ul>
+    </div>
   );
 }
 
@@ -45,11 +47,15 @@ export function PublicBudgetView({ quote }: PublicBudgetViewProps) {
     ? 'Metodología IOTEK: garantía integral de instalación, configuración, puesta en marcha y soporte técnico.'
     : 'Venta Rápida (solo suministro): garantía oficial del fabricante sobre equipamiento. Sin soporte integral en obra.';
 
-  const contentSections = [
-    { title: 'Resumen del proyecto', value: quote.projectDescription },
+  const fullWidthSections = [
+    { title: 'Resumen del Proyecto', value: quote.projectDescription },
     { title: 'Objetivos', value: quote.objectives },
-    { title: 'Alcances incluidos', value: quote.scope },
-    { title: 'Fuera de alcances / Exclusiones', value: quote.outOfScope },
+    { title: 'Qué vamos a hacer — Solución Propuesta', value: quote.solution },
+  ].filter((sec) => Boolean(sec.value?.trim()));
+
+  const scopeSections = [
+    { title: 'Alcances Incluidos', value: quote.scope },
+    { title: 'Fuera de Alcances / Exclusiones', value: quote.outOfScope },
   ].filter((sec) => Boolean(sec.value?.trim()));
 
   return (
@@ -116,7 +122,7 @@ export function PublicBudgetView({ quote }: PublicBudgetViewProps) {
               className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                 esIOTEC
                   ? 'bg-[#29A8DC]/15 text-[#0C3A5E]'
-                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  : 'border border-amber-200 bg-amber-50 text-amber-800'
               }`}
             >
               {esIOTEC ? 'Metodología IOTEK (Integral)' : 'Venta Rápida (Solo suministro)'}
@@ -125,17 +131,35 @@ export function PublicBudgetView({ quote }: PublicBudgetViewProps) {
         </div>
       </section>
 
-      {contentSections.length > 0 && (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {contentSections.map((sec) => (
+      {fullWidthSections.length > 0 && (
+        <section className="space-y-4">
+          {fullWidthSections.map((sec) => (
             <div
               key={sec.title}
               className="avoid-break rounded-xl border border-slate-200 bg-white p-4"
             >
-              <h3 className="font-display mb-2 text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E]">
+              <h3 className="font-display mb-2 border-b border-slate-100 pb-1.5 text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E]">
                 {sec.title}
               </h3>
-              <div className="text-xs leading-relaxed">{renderMultilineContent(sec.value!)}</div>
+              {renderFormattedText(sec.value!)}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {scopeSections.length > 0 && (
+        <section
+          className={`grid grid-cols-1 gap-4 ${scopeSections.length > 1 ? 'sm:grid-cols-2' : ''}`}
+        >
+          {scopeSections.map((sec) => (
+            <div
+              key={sec.title}
+              className="avoid-break rounded-xl border border-slate-200 bg-white p-4"
+            >
+              <h3 className="font-display mb-2 border-b border-slate-100 pb-1.5 text-xs font-extrabold uppercase tracking-wide text-[#0C3A5E]">
+                {sec.title}
+              </h3>
+              {renderFormattedText(sec.value!)}
             </div>
           ))}
         </section>

@@ -6,6 +6,7 @@ import type {
   Kit,
   Product,
   ProposalData,
+  PublicQuote,
   Quote,
   QuoteDocumentType,
   SaleMode,
@@ -126,6 +127,7 @@ export function createPastedDraftLines(pasted: PastedQuoteLine[]): DraftLine[] {
 export function buildQuotePayload({
   clientId,
   opportunityId,
+  ownerUserId,
   documentType,
   modalidad,
   currency,
@@ -142,6 +144,8 @@ export function buildQuotePayload({
   paymentTerms,
   deliveryTime,
   warrantyTerms,
+  combineOptionTotals,
+  selectedOptionGroup,
   validUntil,
   proposalData,
   offerLetter,
@@ -150,6 +154,7 @@ export function buildQuotePayload({
 }: {
   clientId: number | '';
   opportunityId: number | null;
+  ownerUserId?: number | '';
   documentType: QuoteDocumentType;
   modalidad: SaleMode;
   currency: Currency;
@@ -166,6 +171,8 @@ export function buildQuotePayload({
   paymentTerms: string;
   deliveryTime: string;
   warrantyTerms: string;
+  combineOptionTotals: boolean;
+  selectedOptionGroup?: string | null;
   validUntil: string;
   proposalData: ProposalData | null;
   offerLetter: string;
@@ -175,6 +182,7 @@ export function buildQuotePayload({
   return {
     clientId: clientId === '' ? null : Number(clientId),
     opportunityId,
+    ...(isPrivileged && ownerUserId ? { userId: Number(ownerUserId) } : {}),
     documentType,
     modalidad,
     currency,
@@ -190,6 +198,8 @@ export function buildQuotePayload({
     paymentTerms: paymentTerms.trim() || null,
     deliveryTime: deliveryTime.trim() || null,
     warrantyTerms: warrantyTerms.trim() || null,
+    combineOptionTotals,
+    ...(selectedOptionGroup !== undefined ? { selectedOptionGroup } : {}),
     validUntil: validUntil.trim() || null,
     proposalData,
     offerLetter: offerLetter.trim() || null,
@@ -225,6 +235,7 @@ export function buildOfferLetterPayload({
   outOfScope,
   solution,
   notes,
+  combineOptionTotals,
   selectedClient,
   computed,
 }: {
@@ -239,6 +250,7 @@ export function buildOfferLetterPayload({
   outOfScope: string;
   solution: string;
   notes: string;
+  combineOptionTotals?: boolean;
   selectedClient: Client | null;
   computed: ComputedQuotePreview;
 }) {
@@ -254,6 +266,7 @@ export function buildOfferLetterPayload({
     outOfScope: outOfScope.trim() || null,
     solution: solution.trim() || null,
     notes: notes.trim() || null,
+    ...(combineOptionTotals !== undefined ? { combineOptionTotals } : {}),
     client: selectedClient
       ? {
           nombre: selectedClient.nombre,
@@ -317,4 +330,107 @@ export function exportQuoteOfferDoc({
     total: computed.total,
     offerLetter,
   });
+}
+
+export function buildBudgetPreviewQuote({
+  numero,
+  modalidad,
+  currency,
+  exchangeRate,
+  projectName,
+  projectDescription,
+  objectives,
+  solution,
+  scope,
+  outOfScope,
+  paymentTerms,
+  deliveryTime,
+  warrantyTerms,
+  combineOptionTotals,
+  notes,
+  validUntil,
+  selectedClient,
+  agente,
+  company,
+  computed,
+}: {
+  numero: string;
+  modalidad: SaleMode;
+  currency: Currency;
+  exchangeRate: number;
+  projectName: string;
+  projectDescription: string;
+  objectives: string;
+  solution: string;
+  scope: string;
+  outOfScope: string;
+  paymentTerms: string;
+  deliveryTime: string;
+  warrantyTerms: string;
+  combineOptionTotals: boolean;
+  notes: string;
+  validUntil: string;
+  selectedClient: Client | null;
+  agente: { nombre: string; email: string } | null;
+  company: {
+    companyName: string;
+    companyTagline: string;
+    companyCuit?: string;
+    companyAddress?: string;
+  };
+  computed: ComputedQuotePreview;
+}): PublicQuote {
+  return {
+    numero: numero || 'BORRADOR',
+    version: 1,
+    status: 'DRAFT',
+    documentType: 'PRESUPUESTO',
+    modalidad,
+    currency,
+    exchangeRate,
+    projectName: projectName.trim() || null,
+    projectDescription: projectDescription.trim() || null,
+    objectives: objectives.trim() || null,
+    solution: solution.trim() || null,
+    scope: scope.trim() || null,
+    outOfScope: outOfScope.trim() || null,
+    paymentTerms: paymentTerms.trim() || null,
+    deliveryTime: deliveryTime.trim() || null,
+    warrantyTerms: warrantyTerms.trim() || null,
+    combineOptionTotals,
+    proposalData: null,
+    notes: notes.trim() || null,
+    validUntil: validUntil || null,
+    subtotal: computed.subtotal,
+    totalIva: computed.totalIva,
+    total: computed.total,
+    createdAt: new Date().toISOString(),
+    client: selectedClient
+      ? {
+          nombre: selectedClient.nombre,
+          cuit: selectedClient.cuit,
+          direccion: selectedClient.direccion,
+          telefono: selectedClient.telefono,
+          email: selectedClient.email,
+        }
+      : null,
+    agente,
+    company,
+    items: computed.detailed.map((l, idx) => ({
+      id: idx + 1,
+      itemType: l.itemType,
+      codigo: l.codigo,
+      descripcion: l.descripcion,
+      marca: l.marca ?? null,
+      unidad: l.unidad ?? null,
+      optionGroup: l.optionGroup?.trim() || null,
+      precioUnitario: l.unitPrice,
+      descuentoPct: l.descuentoPct,
+      ivaPct: l.ivaPct,
+      ivaAmount: l.lineTotal - l.lineSub,
+      cantidad: l.cantidad,
+      subtotal: l.lineSub,
+      totalLinea: l.lineTotal,
+    })),
+  };
 }

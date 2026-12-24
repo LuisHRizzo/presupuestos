@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma.js';
 import { canViewRealCosts } from '../lib/pricing.js';
+import { syncDefaultProjectCommissions } from '../lib/commissionHelpers.js';
 import { logAudit } from '../lib/audit.js';
 import { pushQuoteToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 import {
@@ -164,6 +165,16 @@ export async function createQuote(req, res) {
       }
     }
 
+    let ownerUserId = req.user.id;
+    if (canViewRealCosts(req.user.role) && data.userId) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { id: true },
+      });
+      if (!targetUser) return res.status(404).json({ error: 'Usuario responsable no encontrado.' });
+      ownerUserId = targetUser.id;
+    }
+
     const referenceMarkupPct =
       canViewRealCosts(req.user.role) && data.referenceMarkupPct !== undefined
         ? data.referenceMarkupPct
@@ -204,6 +215,8 @@ export async function createQuote(req, res) {
           paymentTerms: data.paymentTerms || null,
           deliveryTime: data.deliveryTime || null,
           warrantyTerms: data.warrantyTerms || null,
+          combineOptionTotals: Boolean(data.combineOptionTotals),
+          selectedOptionGroup: data.selectedOptionGroup?.trim() || null,
           proposalData: data.proposalData ?? undefined,
           offerLetter: data.offerLetter || null,
           notes: data.notes || null,
@@ -213,7 +226,7 @@ export async function createQuote(req, res) {
           total: computed.total,
           clientId: data.clientId || null,
           opportunityId: data.opportunityId || null,
-          userId: req.user.id,
+          userId: ownerUserId,
           items: { create: computed.items },
         },
         include: {
@@ -263,6 +276,13 @@ export async function updateQuote(req, res) {
     }
 
     const data = parsed.data;
+    if (canViewRealCosts(req.user.role) && data.userId !== undefined) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { id: true },
+      });
+      if (!targetUser) return res.status(404).json({ error: 'Usuario responsable no encontrado.' });
+    }
     if (data.opportunityId) {
       const opp = await prisma.opportunity.findUnique({ where: { id: data.opportunityId } });
       if (!opp) return res.status(404).json({ error: 'Oportunidad no encontrada.' });
@@ -272,6 +292,7 @@ export async function updateQuote(req, res) {
     }
     const currency = data.currency ?? existing.currency;
     const sellerMarkupPct = data.sellerMarkupPct ?? existing.sellerMarkupPct;
+
     const referenceMarkupPct =
       canViewRealCosts(req.user.role) && data.referenceMarkupPct !== undefined
         ? data.referenceMarkupPct
@@ -316,6 +337,9 @@ export async function updateQuote(req, res) {
         data: {
           ...(data.clientId !== undefined ? { clientId: data.clientId } : {}),
           ...(data.opportunityId !== undefined ? { opportunityId: data.opportunityId } : {}),
+          ...(canViewRealCosts(req.user.role) && data.userId !== undefined
+            ? { userId: data.userId }
+            : {}),
           ...(data.documentType !== undefined ? { documentType: data.documentType } : {}),
           ...(data.modalidad !== undefined ? { modalidad: data.modalidad } : {}),
           currency,
@@ -333,6 +357,12 @@ export async function updateQuote(req, res) {
           ...(data.paymentTerms !== undefined ? { paymentTerms: data.paymentTerms } : {}),
           ...(data.deliveryTime !== undefined ? { deliveryTime: data.deliveryTime } : {}),
           ...(data.warrantyTerms !== undefined ? { warrantyTerms: data.warrantyTerms } : {}),
+          ...(data.combineOptionTotals !== undefined
+            ? { combineOptionTotals: Boolean(data.combineOptionTotals) }
+            : {}),
+          ...(data.selectedOptionGroup !== undefined
+            ? { selectedOptionGroup: data.selectedOptionGroup?.trim() || null }
+            : {}),
           ...(data.proposalData !== undefined ? { proposalData: data.proposalData } : {}),
           ...(data.offerLetter !== undefined ? { offerLetter: data.offerLetter } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
@@ -356,6 +386,19 @@ export async function updateQuote(req, res) {
         },
       });
     });
+
+    if (
+      updated.selectedOptionGroup !== existing.selectedOptionGroup ||
+      updated.combineOptionTotals !== existing.combineOptionTotals
+    ) {
+      const linkedProjects = await prisma.project.findMany({
+        where: { quoteId: updated.id, deletedAt: null },
+        select: { id: true },
+      });
+      for (const proj of linkedProjects) {
+        await syncDefaultProjectCommissions(proj.id, { recalculatePending: true });
+      }
+    }
 
     res.json(sanitizeQuoteForRole(updated, req.user.role));
   } catch (error) {
