@@ -1,4 +1,6 @@
-export type UpdateJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+export type UpdateJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'NEEDS_REVIEW';
+
+export type UpdateStateCode = 'UP_TO_DATE' | 'UPDATE_AVAILABLE' | 'NEEDS_REVIEW' | 'UNVERIFIED';
 
 export type UpdateStage =
   | 'QUEUED'
@@ -32,7 +34,7 @@ export interface UpdateCandidateInfo {
 
 export interface UpdateJob {
   jobId: string;
-  auditId?: string;
+  auditId?: string | null;
   action: 'check' | 'apply';
   status: UpdateJobStatus;
   stage: UpdateStage;
@@ -40,7 +42,6 @@ export interface UpdateJob {
   previousVersion: string | null;
   targetVersion: string | null;
   candidateId: string | null;
-  backupDir?: string | null;
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
@@ -49,15 +50,15 @@ export interface UpdateJob {
 export interface UpdateStatusResponse {
   enabled: boolean;
   environment: 'DEV';
+  stateCode: UpdateStateCode;
   installedVersion: InstalledVersionInfo | null;
   availableCandidate: UpdateCandidateInfo | null;
   lastCheckedAt: string | null;
   lastResult: {
-    status: 'SUCCEEDED' | 'FAILED';
+    status: 'SUCCEEDED' | 'FAILED' | 'NEEDS_REVIEW';
     action: 'check' | 'apply';
     message: string;
     at: string;
-    backupDir?: string | null;
   } | null;
   activeJob: UpdateJob | null;
   lastJob: UpdateJob | null;

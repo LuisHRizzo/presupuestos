@@ -1,48 +1,58 @@
-# Actualización web del entorno de Desarrollo (Ubuntu)
+# Actualización web del entorno de Desarrollo (Ubuntu 24.04)
 
-Este documento describe la instalación, verificación, diagnóstico y desinstalación del agente de actualización web para **Desarrollo** (`develop`). Por defecto la función queda desactivada (`WEB_UPDATER_ENABLED` no definido) hasta habilitar `compose.updater.yml` y los servicios `systemd` en el host.
+Guía reproducible para instalar, verificar, diagnosticar y desinstalar el actualizador web de **Desarrollo** (`develop`). Por defecto permanece desactivado (`WEB_UPDATER_ENABLED` ausente) hasta que el operador complete esta instalación por SSH.
 
-## Arquitectura
+## Requisitos previos
 
+- **Ubuntu 24.04 LTS** con `systemd`, `polkitd`, `docker` + `docker compose` v2, `curl` y `unzip`.
+- **Node.js 22 LTS** en el host (requerido por `agent.mjs` y `executor.sh`):
+  ```sh
+  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+  sudo apt-get install -y nodejs
+  node -v
+  ```
+- Usuario operativo `iotek` con `/home/iotek/.config/presupuestos/gitlab.token` (`read_api`, permisos `600`).
+
+## 1. Respaldo previo e instalación en Ubuntu (SSH)
+
+1. Respaldar el script actual antes de reemplazarlo:
+
+```sh
+cd /opt/iotek/presupuestos
+sudo cp -a actualizar.sh "actualizar.sh.bak.$(date -u +%Y%m%d_%H%M%S)"
 ```
-Navegador -> Express (/api/admin/updates/*) -> /run/presupuestos-updater/updater.sock (ro en backend)
-  -> presupuestos-updater-agent.service (usuario sin privilegios)
-  -> Polkit -> presupuestos-updater-exec.service (oneshot root)
-  -> /usr/local/lib/presupuestos-updater/actualizar.sh
-  -> docker compose -p presupuestos -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml
-```
 
-## 1. Instalación inicial en Ubuntu (SSH)
-
-1. Crear usuario de servicio y directorios seguros:
+2. Crear usuario sin privilegios y estructura separada por escritor único:
 
 ```sh
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin presupuestos-updater || true
 sudo install -d -o root -g root -m 0755 /usr/local/lib/presupuestos-updater/lib
 sudo install -d -o root -g root -m 0700 /etc/presupuestos-updater /etc/presupuestos-updater/docker
-sudo install -d -o presupuestos-updater -g presupuestos-updater -m 0750 /var/lib/presupuestos-updater
+sudo install -d -o root -g presupuestos-updater -m 0750 /var/lib/presupuestos-updater
+sudo install -d -o presupuestos-updater -g presupuestos-updater -m 0750 /var/lib/presupuestos-updater/agent
+sudo install -d -o root -g presupuestos-updater -m 0750 /var/lib/presupuestos-updater/public
+sudo install -d -o root -g root -m 0700 /var/lib/presupuestos-updater/exec
 ```
 
-2. Copiar los archivos del agente y ejecutor (desde el repo actualizado):
+3. Instalar ejecutables bajo propiedad `root` (fuera del área escribible por el agente):
 
 ```sh
 sudo install -o root -g root -m 0755 ops/updater/agent.mjs /usr/local/lib/presupuestos-updater/agent.mjs
+sudo install -o root -g root -m 0644 ops/updater/lib/storeFs.mjs /usr/local/lib/presupuestos-updater/lib/storeFs.mjs
 sudo install -o root -g root -m 0644 ops/updater/lib/updaterStore.mjs /usr/local/lib/presupuestos-updater/lib/updaterStore.mjs
 sudo install -o root -g root -m 0750 ops/updater/executor.sh /usr/local/lib/presupuestos-updater/executor.sh
 sudo install -o root -g root -m 0750 ops/updater/actualizar.sh /usr/local/lib/presupuestos-updater/actualizar.sh
-sudo cp /usr/local/lib/presupuestos-updater/actualizar.sh /opt/iotek/presupuestos/actualizar.sh
-sudo chmod 0750 /opt/iotek/presupuestos/actualizar.sh
+sudo install -o root -g root -m 0750 ops/updater/actualizar.sh /opt/iotek/presupuestos/actualizar.sh
 ```
 
-3. Instalar credenciales de GitLab y Docker solo para `root`:
+4. Aprovisionar secretos solo para `root` (usando ruta explícita del usuario `iotek`, nunca `~/` bajo `sudo`):
 
 ```sh
-sudo cp ~/.config/presupuestos/gitlab.token /etc/presupuestos-updater/gitlab.token
-sudo chmod 0600 /etc/presupuestos-updater/gitlab.token
+sudo install -o root -g root -m 0600 /home/iotek/.config/presupuestos/gitlab.token /etc/presupuestos-updater/gitlab.token
 sudo DOCKER_CONFIG=/etc/presupuestos-updater/docker docker login gitregistry.01lab.org:9001 -u <deploy-user>
 ```
 
-4. Instalar unidades `systemd`, regla Polkit y `compose.updater.yml`:
+5. Instalar `systemd`, Polkit y `compose.updater.yml`:
 
 ```sh
 sudo install -o root -g root -m 0644 ops/updater/systemd/presupuestos-updater-agent.service /etc/systemd/system/
@@ -54,40 +64,42 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now presupuestos-updater-agent.service
 ```
 
-5. Levantar el stack con `compose.updater.yml` (manteniendo el proyecto `presupuestos` y los volúmenes):
+6. Levantar el stack pasando el GID real de `presupuestos-updater` para acceso al socket `0660`:
 
 ```sh
 cd /opt/iotek/presupuestos
-sudo docker compose -p presupuestos --env-file .env --env-file release.env \
+export UPDATER_SOCKET_GID="$(getent group presupuestos-updater | cut -d: -f3)"
+sudo -E docker compose -p presupuestos --env-file .env --env-file release.env \
   -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml up -d --wait
 ```
+
+_(Sugerencia: agregar `UPDATER_SOCKET_GID=<gid>` en `/opt/iotek/presupuestos/.env` para que `./actualizar.sh` por SSH no requiera `export` manual)._
 
 ## 2. Verificación
 
 ```sh
 sudo systemctl status presupuestos-updater-agent.service
-ls -l /run/presupuestos-updater/updater.sock
+ls -ld /run/presupuestos-updater /run/presupuestos-updater/updater.sock
 sudo docker compose -p presupuestos --env-file .env --env-file release.env \
   -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml ps
 ```
 
 En la web (`Configuración -> Actualizaciones`), iniciá sesión como `ADMIN` y presioná **Buscar actualizaciones**.
 
-## 3. Diagnóstico de operación interrumpida
+## 3. Diagnóstico y recuperación
 
-- Estado persistido en `/var/lib/presupuestos-updater/state.json` y `/var/lib/presupuestos-updater/jobs/`.
-- Logs del agente/ejecutor:
+- Estado público y trabajos: `/var/lib/presupuestos-updater/public/status.json` y `public/jobs/`.
+- Logs:
+  ```sh
+  sudo journalctl -u presupuestos-updater-agent.service -u presupuestos-updater-exec.service -n 100
+  ```
+- Si la interfaz muestra **Requiere revisión** o existe `/opt/iotek/presupuestos/.actualizar.pendiente`:
+  1. Leé el timestamp en `.actualizar.pendiente` (`<stamp>` en `backups/<stamp>/`).
+  2. Revisá logs de Docker: `sudo docker compose -p presupuestos --env-file .env --env-file release.env -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml logs --tail=100 backend frontend`.
+  3. Para volver a las imágenes anteriores (solo si el esquema de base es compatible):
+     `cd /opt/iotek/presupuestos && sudo ./actualizar.sh --rollback <stamp>` (o restaurá `actualizar.sh.bak.*` si necesitás volver al script previo).
 
-```sh
-sudo journalctl -u presupuestos-updater-agent.service -u presupuestos-updater-exec.service -n 100
-```
-
-- Si existe `/opt/iotek/presupuestos/.actualizar.pendiente`, el número adentro indica la carpeta en `backups/<stamp>/`:
-  - Revisá logs de Docker: `sudo docker compose -p presupuestos --env-file .env --env-file release.env -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml logs --tail=100 backend frontend`
-  - Para volver a las imágenes anteriores (solo si el esquema de base es compatible):
-    `cd /opt/iotek/presupuestos && sudo ./actualizar.sh --rollback <stamp>`
-
-## 4. Desinstalación
+## 4. Desactivación / Desinstalación
 
 ```sh
 sudo systemctl disable --now presupuestos-updater-agent.service

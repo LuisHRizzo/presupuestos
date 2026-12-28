@@ -3,16 +3,29 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { ID_PATTERN, createUpdaterStore } from './lib/updaterStore.mjs';
+import { ID_PATTERN, StoreCorruptionError, createUpdaterStore } from './lib/updaterStore.mjs';
 
 const pExecFile = promisify(execFile);
 
 const SOCKET_PATH = process.env.UPDATER_SOCKET_PATH || '/run/presupuestos-updater/updater.sock';
 const STATE_DIR = process.env.UPDATER_STATE_DIR || '/var/lib/presupuestos-updater';
 const EXEC_UNIT = 'presupuestos-updater-exec.service';
-const MAX_BODY_BYTES = 8192;
+const MAX_BODY_BYTES = 4096;
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_MAX_REQ = 60;
 
 const store = createUpdaterStore({ stateDir: STATE_DIR });
+const recentRequests = [];
+
+function checkSocketRateLimit() {
+  const now = Date.now();
+  while (recentRequests.length > 0 && now - recentRequests[0] > RATE_WINDOW_MS) {
+    recentRequests.shift();
+  }
+  if (recentRequests.length >= RATE_MAX_REQ) return false;
+  recentRequests.push(now);
+  return true;
+}
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -39,7 +52,12 @@ function readJsonBody(req) {
     req.on('end', () => {
       if (chunks.length === 0) return resolve({});
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new Error('INVALID_JSON'));
+          return;
+        }
+        resolve(parsed);
       } catch {
         reject(new Error('INVALID_JSON'));
       }
@@ -48,11 +66,22 @@ function readJsonBody(req) {
   });
 }
 
+function validateAllowedKeys(obj, allowed) {
+  const keys = Object.keys(obj || {});
+  return keys.every((k) => allowed.includes(k));
+}
+
 async function triggerExecutor() {
   await pExecFile('systemctl', ['start', '--no-block', EXEC_UNIT], { timeout: 5000 });
 }
 
 const server = http.createServer(async (req, res) => {
+  if (!checkSocketRateLimit()) {
+    return sendJson(res, 429, {
+      error: 'Límite de solicitudes en el agente.',
+      code: 'RATE_LIMITED',
+    });
+  }
   try {
     const urlPath = (req.url || '/').split('?')[0];
 
@@ -74,43 +103,36 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && urlPath === '/check') {
       const body = await readJsonBody(req);
+      if (!validateAllowedKeys(body, ['requestedBy', 'auditId'])) {
+        return sendJson(res, 400, { error: 'Campos no permitidos.', code: 'INVALID_PAYLOAD' });
+      }
       const result = store.createCheckJob({
         requestedBy: body.requestedBy,
         auditId: body.auditId,
       });
-      if (result.conflict) {
-        return sendJson(res, 409, {
+      if (result.status !== 202) {
+        return sendJson(res, result.status, {
           error: result.error,
-          code: 'JOB_IN_PROGRESS',
-          jobId: result.activeJobId,
+          code: result.code,
+          jobId: result.activeJobId || undefined,
         });
       }
       try {
         await triggerExecutor();
       } catch {
-        const failedJob = {
-          ...result.job,
-          status: 'FAILED',
-          stage: 'FAILED',
-          message: 'No se pudo iniciar el servicio ejecutor en el host.',
-          finishedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        store.saveJob(failedJob);
-        const st = store.loadState();
-        st.activeJobId = null;
-        st.lastResult = { status: 'FAILED', message: failedJob.message, at: failedJob.finishedAt };
-        store.saveState(st);
-        return sendJson(res, 503, { error: failedJob.message, code: 'EXECUTOR_UNAVAILABLE' });
+        return sendJson(res, 503, {
+          error: 'No se pudo iniciar el servicio ejecutor en el host.',
+          code: 'EXECUTOR_UNAVAILABLE',
+        });
       }
-      return sendJson(res, 202, {
-        jobId: result.job.jobId,
-        status: result.job.status,
-      });
+      return sendJson(res, 202, { jobId: result.job.jobId, status: result.job.status });
     }
 
     if (req.method === 'POST' && urlPath === '/apply') {
       const body = await readJsonBody(req);
+      if (!validateAllowedKeys(body, ['candidateId', 'idempotencyKey', 'requestedBy', 'auditId'])) {
+        return sendJson(res, 400, { error: 'Campos no permitidos.', code: 'INVALID_PAYLOAD' });
+      }
       const result = store.createApplyJob({
         candidateId: body.candidateId,
         idempotencyKey: body.idempotencyKey,
@@ -127,24 +149,10 @@ const server = http.createServer(async (req, res) => {
         try {
           await triggerExecutor();
         } catch {
-          const failedJob = {
-            ...result.job,
-            status: 'FAILED',
-            stage: 'FAILED',
-            message: 'No se pudo iniciar el servicio ejecutor en el host.',
-            finishedAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-          store.saveJob(failedJob);
-          const st = store.loadState();
-          st.activeJobId = null;
-          st.lastResult = {
-            status: 'FAILED',
-            message: failedJob.message,
-            at: failedJob.finishedAt,
-          };
-          store.saveState(st);
-          return sendJson(res, 503, { error: failedJob.message, code: 'EXECUTOR_UNAVAILABLE' });
+          return sendJson(res, 503, {
+            error: 'No se pudo iniciar el servicio ejecutor en el host.',
+            code: 'EXECUTOR_UNAVAILABLE',
+          });
         }
       }
       return sendJson(res, 202, {
@@ -158,6 +166,9 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Ruta no permitida.' });
   } catch (err) {
+    if (err instanceof StoreCorruptionError) {
+      return sendJson(res, 500, { error: 'Estado corrupto en el agente.', code: err.code });
+    }
     if (err?.message === 'PAYLOAD_TOO_LARGE') {
       return sendJson(res, 413, { error: 'Solicitud demasiado grande.' });
     }

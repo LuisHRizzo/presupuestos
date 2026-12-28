@@ -5,191 +5,332 @@ umask 027
 STATE_DIR="${UPDATER_STATE_DIR:-/var/lib/presupuestos-updater}"
 DEPLOY_DIR="${UPDATER_DEPLOY_DIR:-/opt/iotek/presupuestos}"
 ACTUALIZAR_BIN="${UPDATER_SCRIPT:-/usr/local/lib/presupuestos-updater/actualizar.sh}"
-PENDING_FILE="$STATE_DIR/requests/pending.json"
+STORE_LIB="${UPDATER_STORE_LIB:-/usr/local/lib/presupuestos-updater/lib/updaterStore.mjs}"
 
-[[ -s "$PENDING_FILE" ]] || { echo "No hay solicitud pendiente." >&2; exit 0; }
+INBOX_DIR="$STATE_DIR/agent/inbox"
+EXEC_DIR="$STATE_DIR/exec"
+CLAIMED_DIR="$EXEC_DIR/claimed"
+CANDIDATES_DIR="$EXEC_DIR/candidates"
+STAGED_DIR="$EXEC_DIR/staged"
+PUBLIC_DIR="$STATE_DIR/public"
 
-readarray -t REQ_FIELDS < <(node --input-type=module -e '
-import fs from "node:fs";
-const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-if (!/^[a-f0-9]{16,64}$/.test(String(d.jobId || ""))) process.exit(2);
-if (d.action !== "check" && d.action !== "apply") process.exit(3);
-if (d.action === "apply" && !/^[a-f0-9]{16,64}$/.test(String(d.candidateId || ""))) process.exit(4);
-console.log(d.jobId);
-console.log(d.action);
-console.log(d.candidateId || "");
-' "$PENDING_FILE")
+mkdir -p "$CLAIMED_DIR" "$CANDIDATES_DIR" "$STAGED_DIR" "$PUBLIC_DIR/jobs"
+chmod 0700 "$EXEC_DIR" "$CLAIMED_DIR" "$CANDIDATES_DIR" "$STAGED_DIR"
 
-JOB_ID="${REQ_FIELDS[0]}"
-ACTION="${REQ_FIELDS[1]}"
-CANDIDATE_ID="${REQ_FIELDS[2]}"
-JOB_FILE="$STATE_DIR/jobs/$JOB_ID.json"
-STATE_FILE="$STATE_DIR/state.json"
-
-rm -f "$PENDING_FILE"
+PUBLIC_GID=$(id -g presupuestos-updater 2>/dev/null || echo "")
+if [[ -n "$PUBLIC_GID" ]] && [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  chown 0:"$PUBLIC_GID" "$PUBLIC_DIR" "$PUBLIC_DIR/jobs"
+fi
+chmod 0750 "$PUBLIC_DIR" "$PUBLIC_DIR/jobs"
 
 export PRESUPUESTOS_DEPLOY_DIR="$DEPLOY_DIR"
 export GITLAB_TOKEN_FILE="${GITLAB_TOKEN_FILE:-/etc/presupuestos-updater/gitlab.token}"
 export DOCKER_CONFIG="${DOCKER_CONFIG:-/etc/presupuestos-updater/docker}"
 
-update_job_stage() {
-  local status=$1 stage=$2 msg=$3
+CURRENT_JOB_ID=""
+CURRENT_STAGE="QUEUED"
+
+publish_job_stage() {
+  local job_id=$1 action=$2 status=$3 stage=$4 msg=$5 prev=${6:-} target=${7:-} cand_id=${8:-} audit_id=${9:-}
+  CURRENT_STAGE="$stage"
   node --input-type=module -e '
-import fs from "node:fs";
-import { atomicWriteJson, readJsonSafe } from "/usr/local/lib/presupuestos-updater/lib/updaterStore.mjs";
-const [jobFile, status, stage, msg] = process.argv.slice(1);
-const job = readJsonSafe(jobFile);
-if (!job) process.exit(1);
+import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const [stateDir, pubGidRaw, jobId, action, status, stage, msg, prev, target, candId, auditId] = process.argv.slice(2);
+const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
+const store = createUpdaterStore({ stateDir, publicGid });
+const existing = readJsonStrict(`${store.publicJobsDir}/${jobId}.json`, null);
 const now = new Date().toISOString();
-job.status = status;
-job.stage = stage;
-job.message = msg;
-job.updatedAt = now;
-if (status === "SUCCEEDED" || status === "FAILED") job.finishedAt = now;
-atomicWriteJson(jobFile, job);
-' "$JOB_FILE" "$status" "$stage" "$msg"
+const job = {
+  jobId,
+  auditId: auditId || existing?.auditId || jobId,
+  action,
+  status,
+  stage,
+  message: msg,
+  previousVersion: prev || existing?.previousVersion || null,
+  targetVersion: target || existing?.targetVersion || null,
+  candidateId: candId || existing?.candidateId || null,
+  createdAt: existing?.createdAt || now,
+  updatedAt: now,
+  finishedAt: ["SUCCEEDED", "FAILED", "NEEDS_REVIEW"].includes(status) ? now : null,
+};
+store.savePublicJob(job);
+const st = store.loadPublicStatus();
+st.lastJobId = jobId;
+st.activeJobId = ["QUEUED", "RUNNING"].includes(status) ? jobId : null;
+if (status === "NEEDS_REVIEW") st.stateCode = "NEEDS_REVIEW";
+store.savePublicStatus(st);
+' "$STORE_LIB" "$STATE_DIR" "$PUBLIC_GID" "$job_id" "$action" "$status" "$stage" "$msg" "$prev" "$target" "$cand_id" "$audit_id"
 }
 
-if [[ "$ACTION" == "check" ]]; then
-  update_job_stage "RUNNING" "CHECKING" "Consultando última versión de develop en GitLab..."
-  CHECK_DIR="$STATE_DIR/staged/$JOB_ID"
-  OUT_JSON="$STATE_DIR/staged/$JOB_ID-result.json"
-  mkdir -p "$CHECK_DIR"
-  if "$ACTUALIZAR_BIN" --check-json "$OUT_JSON" "$CHECK_DIR"; then
-    node --input-type=module -e '
+on_unexpected_exit() {
+  local rc=$?
+  if [[ $rc -ne 0 && -n "$CURRENT_JOB_ID" ]]; then
+    local final_status="FAILED"
+    local final_msg="La operación se interrumpió inesperadamente."
+    if [[ "$CURRENT_STAGE" == "APPLYING" || "$CURRENT_STAGE" == "VERIFYING" ]]; then
+      final_status="NEEDS_REVIEW"
+      final_msg="La actualización se interrumpió durante el despliegue. Requiere revisión por SSH."
+    fi
+    publish_job_stage "$CURRENT_JOB_ID" "apply" "$final_status" "FAILED" "$final_msg" || true
+  fi
+}
+trap on_unexpected_exit EXIT
+
+process_request() {
+  local claimed_file=$1
+  [[ -f "$claimed_file" && ! -L "$claimed_file" ]] || return 0
+
+  readarray -t FIELDS < <(node --input-type=module -e '
 import fs from "node:fs";
-import { createUpdaterStore, atomicWriteJson } from "/usr/local/lib/presupuestos-updater/lib/updaterStore.mjs";
-const [stateDir, jobFile, outJson, checkDir] = process.argv.slice(1);
-const store = createUpdaterStore({ stateDir });
-const job = JSON.parse(fs.readFileSync(jobFile, "utf8"));
+const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (!/^[a-f0-9]{16,64}$/.test(String(d.jobId || ""))) process.exit(2);
+if (d.action !== "check" && d.action !== "apply") process.exit(3);
+if (!Number.isInteger(Number(d.requestedById)) || Number(d.requestedById) <= 0) process.exit(4);
+if (d.action === "apply" && !/^[a-f0-9]{16,64}$/.test(String(d.candidateId || ""))) process.exit(5);
+console.log(d.jobId);
+console.log(d.action);
+console.log(d.candidateId || "");
+console.log(String(d.requestedById));
+console.log(String(d.auditId || d.jobId));
+' "$claimed_file") || return 1
+
+  local job_id="${FIELDS[0]}" action="${FIELDS[1]}" cand_id="${FIELDS[2]}" req_uid="${FIELDS[3]}" audit_id="${FIELDS[4]}"
+  CURRENT_JOB_ID="$job_id"
+
+  if [[ "$action" == "check" ]]; then
+    publish_job_stage "$job_id" "check" "RUNNING" "CHECKING" "Consultando última versión de develop en GitLab..." "" "" "" "$audit_id"
+    local work_dir="$STAGED_DIR/$job_id"
+    local out_json="$STAGED_DIR/$job_id-check.json"
+    mkdir -p "$work_dir"
+    chmod 0700 "$work_dir"
+
+    if "$ACTUALIZAR_BIN" --check-json "$out_json" "$work_dir"; then
+      node --input-type=module -e '
+import fs from "node:fs";
+import path from "node:path";
+import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const [stateDir, pubGidRaw, jobId, outJson, workDir, reqUidStr, auditId] = process.argv.slice(2);
+const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
+const store = createUpdaterStore({ stateDir, publicGid });
 const res = JSON.parse(fs.readFileSync(outJson, "utf8"));
-const state = store.loadState();
+const st = store.loadPublicStatus();
 const now = new Date().toISOString();
 
-state.installedVersion = res.installedVersion;
-state.lastCheckedAt = now;
-state.activeJobId = null;
+st.installedVersion = res.installedVersion;
+st.lastCheckedAt = now;
+st.activeJobId = null;
+st.lastJobId = jobId;
 
-let candidate = null;
-if (res.hasChanges) {
-  candidate = store.registerCandidateFromCheck({
+let jobMsg = "Desarrollo ya está actualizado con la última versión de develop.";
+let targetVersion = null;
+let candidateId = null;
+
+if (res.stateCode === "NEEDS_REVIEW") {
+  st.stateCode = "NEEDS_REVIEW";
+  st.availableCandidate = null;
+  jobMsg = res.message || "Hay una actualización pendiente de revisión por SSH.";
+} else if (res.hasChanges) {
+  const cand = store.registerExecCandidate({
     backendImage: res.candidate.backendImage,
     frontendImage: res.candidate.frontendImage,
-    commitShort: res.candidate.commitShort || null,
-    pipelineId: res.candidate.pipelineId || null,
-    hasChanges: true,
-    requestedById: job.requestedBy?.id || null,
-    candidateDir: checkDir,
+    commitSha: res.candidate.commitSha,
+    commitShort: res.candidate.commitShort,
+    pipelineId: res.candidate.pipelineId,
+    imagesJobId: res.candidate.imagesJobId,
+    composeSha256: res.composeSha256,
+    installedAtCheck: res.installedVersion,
+    requestedById: Number(reqUidStr),
   });
-  state.availableCandidate = {
-    candidateId: candidate.candidateId,
-    label: candidate.label,
-    commitShort: candidate.commitShort,
-    pipelineId: candidate.pipelineId,
-    backendDigestShort: candidate.backendDigestShort,
-    frontendDigestShort: candidate.frontendDigestShort,
-    expiresAt: candidate.expiresAt,
+  const destDir = path.join(store.execCandidatesDir, cand.candidateId);
+  fs.renameSync(path.join(workDir, "release.env"), path.join(destDir, "release.env"));
+  fs.renameSync(path.join(workDir, "compose.deploy.yml"), path.join(destDir, "compose.deploy.yml"));
+  fs.chmodSync(path.join(destDir, "release.env"), 0o600);
+  fs.chmodSync(path.join(destDir, "compose.deploy.yml"), 0o600);
+
+  st.stateCode = "UPDATE_AVAILABLE";
+  st.availableCandidate = {
+    candidateId: cand.candidateId,
+    label: cand.label,
+    commitShort: cand.commitShort,
+    pipelineId: cand.pipelineId,
+    backendDigestShort: cand.backendDigestShort,
+    frontendDigestShort: cand.frontendDigestShort,
+    expiresAt: cand.expiresAt,
+    requestedById: cand.requestedById,
     hasChanges: true,
   };
-  job.candidateId = candidate.candidateId;
-  job.targetVersion = candidate.label;
-  job.message = `Nueva versión disponible: ${candidate.label}`;
+  candidateId = cand.candidateId;
+  targetVersion = cand.label;
+  jobMsg = `Nueva versión disponible: ${cand.label}`;
 } else {
-  state.availableCandidate = null;
-  fs.rmSync(checkDir, { recursive: true, force: true });
-  job.message = "Desarrollo ya está actualizado con la última versión de develop.";
+  st.stateCode = "UP_TO_DATE";
+  st.availableCandidate = null;
 }
 
-job.status = "SUCCEEDED";
-job.stage = "COMPLETED";
-job.updatedAt = now;
-job.finishedAt = now;
-state.lastResult = { status: "SUCCEEDED", action: "check", message: job.message, at: now };
-atomicWriteJson(jobFile, job);
-store.saveState(state);
-' "$STATE_DIR" "$JOB_FILE" "$OUT_JSON" "$CHECK_DIR"
-    rm -f "$OUT_JSON"
-  else
-    update_job_stage "FAILED" "FAILED" "No se pudo consultar la actualización en GitLab o Docker."
-    node --input-type=module -e '
-import { createUpdaterStore } from "/usr/local/lib/presupuestos-updater/lib/updaterStore.mjs";
-const store = createUpdaterStore({ stateDir: process.argv[1] });
-const st = store.loadState();
+const existingJob = readJsonStrict(`${store.publicJobsDir}/${jobId}.json`, {});
+const finalStatus = res.stateCode === "NEEDS_REVIEW" ? "NEEDS_REVIEW" : "SUCCEEDED";
+const job = {
+  ...existingJob,
+  jobId,
+  auditId,
+  action: "check",
+  status: finalStatus,
+  stage: finalStatus === "NEEDS_REVIEW" ? "FAILED" : "COMPLETED",
+  message: jobMsg,
+  previousVersion: res.installedVersion?.label || null,
+  targetVersion,
+  candidateId,
+  updatedAt: now,
+  finishedAt: now,
+};
+st.lastResult = { status: finalStatus, action: "check", message: jobMsg, at: now };
+store.savePublicJob(job);
+store.savePublicStatus(st);
+' "$STORE_LIB" "$STATE_DIR" "$PUBLIC_GID" "$job_id" "$out_json" "$work_dir" "$req_uid" "$audit_id"
+      rm -rf "$work_dir" "$out_json"
+    else
+      publish_job_stage "$job_id" "check" "FAILED" "FAILED" "No se pudo consultar la actualización en GitLab o Docker." "" "" "" "$audit_id"
+      node --input-type=module -e '
+import { createUpdaterStore } from process.argv[1];
+const store = createUpdaterStore({ stateDir: process.argv[2], publicGid: process.argv[3] ? Number(process.argv[3]) : null });
+const st = store.loadPublicStatus();
 st.activeJobId = null;
 st.lastResult = { status: "FAILED", action: "check", message: "Error al consultar actualizaciones.", at: new Date().toISOString() };
-store.saveState(st);
-' "$STATE_DIR"
-    rm -rf "$CHECK_DIR" "$OUT_JSON"
-    exit 1
-  fi
-elif [[ "$ACTION" == "apply" ]]; then
-  CANDIDATE_JSON="$STATE_DIR/candidates/$CANDIDATE_ID.json"
-  STAGE_FILE="$STATE_DIR/staged/$JOB_ID-stage.txt"
-  RESULT_JSON="$STATE_DIR/staged/$JOB_ID-apply.json"
-  CAND_DIR=$(node --input-type=module -e '
+store.savePublicStatus(st);
+' "$STORE_LIB" "$STATE_DIR" "$PUBLIC_GID"
+      rm -rf "$work_dir" "$out_json"
+      CURRENT_JOB_ID=""
+      return 1
+    fi
+  elif [[ "$action" == "apply" ]]; then
+    local cand_dir="$CANDIDATES_DIR/$cand_id"
+    local record_file="$cand_dir/record.json"
+    local stage_file="$STAGED_DIR/$job_id-stage.txt"
+    local result_json="$STAGED_DIR/$job_id-apply.json"
+
+    if [[ ! -f "$record_file" || -L "$record_file" ]]; then
+      publish_job_stage "$job_id" "apply" "FAILED" "FAILED" "El candidato de actualización no existe o expiró." "" "" "$cand_id" "$audit_id"
+      CURRENT_JOB_ID=""
+      return 1
+    fi
+
+    local validation_err
+    validation_err=$(node --input-type=module -e '
+import crypto from "node:crypto";
 import fs from "node:fs";
-const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-console.log(c.candidateDir || "");
-' "$CANDIDATE_JSON")
+import { createUpdaterStore, atomicWriteJson, readJsonStrict } from process.argv[1];
+const [stateDir, pubGidRaw, recordPath, reqUidStr, deployDir, candId] = process.argv.slice(2);
+const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
+const store = createUpdaterStore({ stateDir, publicGid });
+const rec = readJsonStrict(recordPath, null);
+const st = store.loadPublicStatus();
+if (!rec) { console.log("Registro de candidato inválido."); process.exit(0); }
+if (rec.consumedAt) { console.log("El candidato ya fue consumido."); process.exit(0); }
+if (Date.now() > Date.parse(rec.expiresAt)) { console.log("El candidato expiró."); process.exit(0); }
+if (Number(rec.requestedById) !== Number(reqUidStr)) { console.log("El candidato pertenece a otro administrador."); process.exit(0); }
+if (st.availableCandidate?.candidateId !== candId) { console.log("Cambió el candidato activo."); process.exit(0); }
+const composeCur = crypto.createHash("sha256").update(fs.readFileSync(`${deployDir}/compose.deploy.yml`)).digest("hex");
+if (rec.composeSha256 && composeCur !== rec.composeSha256) { console.log("Cambió compose.deploy.yml desde la consulta."); process.exit(0); }
+const relCur = fs.readFileSync(`${deployDir}/release.env`, "utf8");
+if (rec.installedAtCheck && (!relCur.includes(rec.installedAtCheck.backendImage) || !relCur.includes(rec.installedAtCheck.frontendImage))) {
+  console.log("La versión instalada cambió desde la consulta.");
+  process.exit(0);
+}
+rec.consumedAt = new Date().toISOString();
+atomicWriteJson(recordPath, rec, { mode: 0o600 });
+console.log("OK");
+' "$STORE_LIB" "$STATE_DIR" "$PUBLIC_GID" "$record_file" "$req_uid" "$DEPLOY_DIR" "$cand_id")
 
-  update_job_stage "RUNNING" "PULLING" "Descargando imágenes Docker verificadas..."
+    if [[ "$validation_err" != "OK" ]]; then
+      publish_job_stage "$job_id" "apply" "FAILED" "FAILED" "$validation_err" "" "" "$cand_id" "$audit_id"
+      CURRENT_JOB_ID=""
+      return 1
+    fi
 
-  (
-    while [[ ! -f "$RESULT_JSON" ]]; do
-      if [[ -f "$STAGE_FILE" ]]; then
-        st_line=$(cat "$STAGE_FILE" 2>/dev/null || true)
-        if [[ -n "$st_line" ]]; then
-          st_code="${st_line%%|*}"
-          st_msg="${st_line#*|}"
-          update_job_stage "RUNNING" "$st_code" "$st_msg" || true
+    publish_job_stage "$job_id" "apply" "RUNNING" "PULLING" "Descargando imágenes Docker verificadas..." "" "" "$cand_id" "$audit_id"
+
+    (
+      while [[ ! -f "$result_json" ]]; do
+        if [[ -f "$stage_file" ]]; then
+          st_line=$(cat "$stage_file" 2>/dev/null || true)
+          if [[ -n "$st_line" ]]; then
+            publish_job_stage "$job_id" "apply" "RUNNING" "${st_line%%|*}" "${st_line#*|}" "" "" "$cand_id" "$audit_id" || true
+          fi
         fi
-      fi
-      sleep 2
-    done
-  ) &
-  STAGE_WATCH_PID=$!
+        sleep 2
+      done
+    ) &
+    local watch_pid=$!
 
-  set +e
-  "$ACTUALIZAR_BIN" --apply-candidate "$CAND_DIR" "$STAGE_FILE" "$RESULT_JSON"
-  APPLY_RC=$?
-  set -e
+    set +e
+    "$ACTUALIZAR_BIN" --apply-candidate "$cand_dir" "$stage_file" "$result_json"
+    local apply_rc=$?
+    set -e
 
-  kill "$STAGE_WATCH_PID" 2>/dev/null || true
-  wait "$STAGE_WATCH_PID" 2>/dev/null || true
+    kill "$watch_pid" 2>/dev/null || true
+    wait "$watch_pid" 2>/dev/null || true
 
-  node --input-type=module -e '
-import fs from "node:fs";
-import { createUpdaterStore, atomicWriteJson, readJsonSafe } from "/usr/local/lib/presupuestos-updater/lib/updaterStore.mjs";
-const [stateDir, jobFile, resultJson, rcStr] = process.argv.slice(1);
+    node --input-type=module -e '
+import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const [stateDir, pubGidRaw, jobId, resultJson, rcStr, auditId, candId] = process.argv.slice(2);
 const rc = Number(rcStr);
-const store = createUpdaterStore({ stateDir });
-const job = JSON.parse(fs.readFileSync(jobFile, "utf8"));
-const res = readJsonSafe(resultJson, {});
-const state = store.loadState();
+const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
+const store = createUpdaterStore({ stateDir, publicGid });
+const res = readJsonStrict(resultJson, {}) || {};
+const existingJob = readJsonStrict(`${store.publicJobsDir}/${jobId}.json`, {});
+const st = store.loadPublicStatus();
 const now = new Date().toISOString();
 
-state.activeJobId = null;
+st.activeJobId = null;
+st.lastJobId = jobId;
+let finalStatus = "FAILED";
 if (rc === 0 && res.ok) {
-  job.status = "SUCCEEDED";
-  job.stage = "COMPLETED";
-  job.message = res.message || "Actualización completada y verificada.";
-  job.backupDir = res.backupDir || null;
-  state.installedVersion = res.installedVersion || state.installedVersion;
-  state.availableCandidate = null;
-  state.lastResult = { status: "SUCCEEDED", action: "apply", message: job.message, at: now, backupDir: job.backupDir };
-} else {
-  job.status = "FAILED";
-  job.stage = "FAILED";
-  job.message = res.message || "Falló la actualización. Revisá el estado por SSH.";
-  job.backupDir = res.backupDir || null;
-  state.lastResult = { status: "FAILED", action: "apply", message: job.message, at: now, backupDir: job.backupDir };
+  finalStatus = "SUCCEEDED";
+  st.stateCode = "UP_TO_DATE";
+  st.installedVersion = res.installedVersion || st.installedVersion;
+  st.availableCandidate = null;
+} else if (res.needsReview) {
+  finalStatus = "NEEDS_REVIEW";
+  st.stateCode = "NEEDS_REVIEW";
 }
-job.updatedAt = now;
-job.finishedAt = now;
-atomicWriteJson(jobFile, job);
-store.saveState(state);
-' "$STATE_DIR" "$JOB_FILE" "$RESULT_JSON" "$APPLY_RC"
 
-  rm -f "$STAGE_FILE" "$RESULT_JSON"
-  exit "$APPLY_RC"
-fi
+const msg = res.message || (finalStatus === "SUCCEEDED" ? "Actualización completada y verificada." : "Falló la actualización. Revisá el estado por SSH.");
+const job = {
+  ...existingJob,
+  jobId,
+  auditId,
+  action: "apply",
+  status: finalStatus,
+  stage: finalStatus === "SUCCEEDED" ? "COMPLETED" : "FAILED",
+  message: msg,
+  candidateId: candId,
+  updatedAt: now,
+  finishedAt: now,
+};
+st.lastResult = { status: finalStatus, action: "apply", message: msg, at: now };
+store.savePublicJob(job);
+store.savePublicStatus(st);
+' "$STORE_LIB" "$STATE_DIR" "$PUBLIC_GID" "$job_id" "$result_json" "$apply_rc" "$audit_id" "$cand_id"
+
+    rm -f "$stage_file" "$result_json"
+    if [[ $apply_rc -eq 0 ]]; then
+      rm -rf -- "$cand_dir"
+    fi
+    CURRENT_JOB_ID=""
+    return "$apply_rc"
+  fi
+
+  CURRENT_JOB_ID=""
+}
+
+shopt -s nullglob
+for req_file in "$INBOX_DIR"/*.json; do
+  [[ -f "$req_file" && ! -L "$req_file" ]] || continue
+  base=$(basename "$req_file")
+  claimed="$CLAIMED_DIR/$base"
+  if mv -n "$req_file" "$claimed" 2>/dev/null; then
+    process_request "$claimed" || true
+    rm -f "$claimed"
+  fi
+done

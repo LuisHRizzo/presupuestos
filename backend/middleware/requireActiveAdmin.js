@@ -1,5 +1,7 @@
 import prisma from '../lib/prisma.js';
 
+const DEFAULT_ALLOWED_ORIGINS = ['https://presupuestos.iotek.dydns.io'];
+
 export function createRequireActiveAdmin(prismaClient = prisma) {
   return async function requireActiveAdmin(req, res, next) {
     try {
@@ -14,7 +16,6 @@ export function createRequireActiveAdmin(prismaClient = prisma) {
           email: true,
           role: true,
           activo: true,
-          password: true,
         },
       });
       if (!user || !user.activo) {
@@ -27,53 +28,51 @@ export function createRequireActiveAdmin(prismaClient = prisma) {
       }
       req.adminUser = user;
       next();
-    } catch (err) {
-      return res.status(500).json({ error: err?.message || 'Error validando administrador.' });
+    } catch {
+      return res.status(500).json({ error: 'Error interno validando permisos.' });
     }
   };
 }
 
 export const requireActiveAdmin = createRequireActiveAdmin();
 
-function extractHost(urlValue) {
-  if (!urlValue) return null;
+function normalizeOrigin(urlValue) {
+  if (!urlValue || typeof urlValue !== 'string') return null;
   try {
-    return new URL(urlValue).host.toLowerCase();
+    const parsed = new URL(urlValue.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.origin.toLowerCase();
   } catch {
     return null;
   }
 }
 
+export function getAllowedUpdaterOrigins() {
+  const raw = String(process.env.UPDATER_ALLOWED_ORIGINS || '').trim();
+  const list = raw ? raw.split(',') : DEFAULT_ALLOWED_ORIGINS;
+  return new Set(list.map(normalizeOrigin).filter(Boolean));
+}
+
 export function enforceSameOrigin(req, res, next) {
-  const allowedHosts = new Set();
-  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers['host'] || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (hostHeader) allowedHosts.add(hostHeader);
+  const allowedOrigins = getAllowedUpdaterOrigins();
+  const originHeader = req.headers?.['origin'];
+  const refererHeader = req.headers?.['referer'];
 
-  const extraOrigins = String(process.env.UPDATER_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((v) => extractHost(v.trim()))
-    .filter(Boolean);
-  for (const h of extraOrigins) allowedHosts.add(h);
-
-  const origin = req.headers['origin'];
-  if (origin) {
-    const originHost = extractHost(origin);
-    if (!originHost || (allowedHosts.size > 0 && !allowedHosts.has(originHost))) {
+  if (originHeader !== undefined) {
+    const origin = normalizeOrigin(String(originHeader));
+    if (!origin || !allowedOrigins.has(origin)) {
       return res.status(403).json({ error: 'Origen no autorizado para esta operación.' });
     }
     return next();
   }
 
-  const referer = req.headers['referer'];
-  if (referer) {
-    const refererHost = extractHost(referer);
-    if (!refererHost || (allowedHosts.size > 0 && !allowedHosts.has(refererHost))) {
+  if (refererHeader !== undefined) {
+    const refererOrigin = normalizeOrigin(String(refererHeader));
+    if (!refererOrigin || !allowedOrigins.has(refererOrigin)) {
       return res.status(403).json({ error: 'Referer no autorizado para esta operación.' });
     }
+    return next();
   }
 
-  return next();
+  return res.status(403).json({ error: 'Se requiere cabecera Origin autorizada.' });
 }

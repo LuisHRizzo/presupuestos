@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import {
   getUpdateJob,
   getUpdateStatus,
@@ -8,25 +8,32 @@ import {
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { enforceSameOrigin, requireActiveAdmin } from '../middleware/requireActiveAdmin.js';
 
-const readLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 60,
-  keyGenerator: (req) => `u:${req.user?.id || req.ip}`,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Demasiadas consultas de estado. Esperá unos segundos.' },
-});
+const adminRateKey = (req) => `admin:${req.adminUser.id}`;
 
-const writeLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 12,
-  keyGenerator: (req) => `u:${req.user?.id || req.ip}`,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Demasiados intentos de actualización. Esperá un minuto.' },
-});
+export function createUpdateRateLimiters({ readMax = 60, writeMax = 12 } = {}) {
+  const readLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: readMax,
+    keyGenerator: adminRateKey,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Demasiadas consultas de estado. Esperá unos segundos.' },
+  });
+
+  const writeLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: writeMax,
+    keyGenerator: adminRateKey,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Demasiados intentos de actualización. Esperá un minuto.' },
+  });
+
+  return { readLimiter, writeLimiter };
+}
 
 export function registerAdminUpdateRoutes(app) {
+  const { readLimiter, writeLimiter } = createUpdateRateLimiters();
   const adminChain = [requireAuth, requireRole('ADMIN'), requireActiveAdmin];
 
   app.get('/api/admin/updates/status', ...adminChain, readLimiter, getUpdateStatus);

@@ -1,7 +1,10 @@
 services:
   backend:
+    group_add:
+      - '${UPDATER_SOCKET_GID:?Set UPDATER_SOCKET_GID}'
     environment:
       WEB_UPDATER_ENABLED: 'true'
       UPDATER_SOCKET_PATH: /run/presupuestos-updater/updater.sock
+      UPDATER_ALLOWED_ORIGINS: 'https://presupuestos.iotek.dydns.io'
     volumes:
       - /run/presupuestos-updater:/run/presupuestos-updater:ro

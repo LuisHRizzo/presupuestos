@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/run/presupuestos-updater /var/lib/presupuestos-updater
+ReadWritePaths=/run/presupuestos-updater /var/lib/presupuestos-updater/agent
 
 [Install]
 WantedBy=multi-user.target

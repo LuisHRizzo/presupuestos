@@ -1,86 +1,74 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  IDEMPOTENCY_PATTERN,
+  ID_PATTERN,
+  IMAGE_DIGEST_RE,
+  StoreCorruptionError,
+  atomicWriteJson,
+  readJsonStrict,
+  shortDigest,
+  validateReleaseEnvContent,
+} from './storeFs.mjs';
 
-export const ID_PATTERN = /^[a-f0-9]{16,64}$/;
-export const IDEMPOTENCY_PATTERN = /^[a-zA-Z0-9_-]{8,128}$/;
-export const IMAGE_DIGEST_RE = {
-  backend: /^gitregistry\.01lab\.org:9001\/iotek\/presupuestos\/backend@sha256:[0-9a-f]{64}$/,
-  frontend: /^gitregistry\.01lab\.org:9001\/iotek\/presupuestos\/frontend@sha256:[0-9a-f]{64}$/,
+export {
+  IDEMPOTENCY_PATTERN,
+  ID_PATTERN,
+  IMAGE_DIGEST_RE,
+  StoreCorruptionError,
+  atomicWriteJson,
+  readJsonStrict,
+  shortDigest,
+  validateReleaseEnvContent,
 };
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000;
+const STALE_QUEUED_MS = 90 * 1000;
+const STALE_RUNNING_MS = 15 * 60 * 1000;
+const MAX_STORED_ITEMS = 30;
 
-export function atomicWriteJson(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { mode: 0o640 });
-  fs.renameSync(tmpPath, filePath);
-}
-
-export function readJsonSafe(filePath, fallback = null) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-export function validateReleaseEnvContent(raw) {
-  const lines = String(raw || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length !== 2)
-    return { ok: false, error: 'release.env debe tener exactamente 2 líneas.' };
-
-  const parsed = {};
-  for (const line of lines) {
-    const eq = line.indexOf('=');
-    if (eq <= 0) return { ok: false, error: 'Formato inválido en release.env.' };
-    const key = line.slice(0, eq).trim();
-    const val = line.slice(eq + 1).trim();
-    if (key === 'BACKEND_IMAGE' && IMAGE_DIGEST_RE.backend.test(val)) {
-      parsed.backendImage = val;
-    } else if (key === 'FRONTEND_IMAGE' && IMAGE_DIGEST_RE.frontend.test(val)) {
-      parsed.frontendImage = val;
-    } else {
-      return { ok: false, error: `Referencia de imagen no autorizada: ${key}` };
-    }
-  }
-  if (!parsed.backendImage || !parsed.frontendImage) {
-    return { ok: false, error: 'Faltan imágenes backend o frontend en release.env.' };
-  }
-  return { ok: true, ...parsed };
-}
-
-export function shortDigest(imageRef) {
-  const idx = String(imageRef || '').indexOf('@sha256:');
-  if (idx === -1) return String(imageRef || '');
-  return imageRef.slice(idx + 8, idx + 20);
-}
-
+/**
+ * Almacén dividido por escritor único:
+ * - agent/: escrito únicamente por presupuestos-updater (inbox, idempotency, accepted)
+ * - public/: escrito únicamente por root (executor), leído por el agente (0640 root:presupuestos-updater)
+ * - exec/: privado de root (0700), candidatos congelados y solicitudes reclamadas
+ */
 export function createUpdaterStore({
   stateDir = '/var/lib/presupuestos-updater',
   candidateTtlMs = DEFAULT_TTL_MS,
   nowFn = () => Date.now(),
+  publicGid = null,
 } = {}) {
-  const stateFile = path.join(stateDir, 'state.json');
-  const idempotencyFile = path.join(stateDir, 'idempotency.json');
-  const jobsDir = path.join(stateDir, 'jobs');
-  const candidatesDir = path.join(stateDir, 'candidates');
-  const requestsDir = path.join(stateDir, 'requests');
+  const agentDir = path.join(stateDir, 'agent');
+  const inboxDir = path.join(agentDir, 'inbox');
+  const idempotencyFile = path.join(agentDir, 'idempotency.json');
+  const acceptedFile = path.join(agentDir, 'accepted.json');
 
-  function ensureDirs() {
-    for (const d of [stateDir, jobsDir, candidatesDir, requestsDir]) {
-      fs.mkdirSync(d, { recursive: true });
+  const publicDir = path.join(stateDir, 'public');
+  const publicStatusFile = path.join(publicDir, 'status.json');
+  const publicJobsDir = path.join(publicDir, 'jobs');
+
+  const execDir = path.join(stateDir, 'exec');
+  const execCandidatesDir = path.join(execDir, 'candidates');
+
+  function ensureAgentDirs() {
+    for (const d of [agentDir, inboxDir]) {
+      fs.mkdirSync(d, { recursive: true, mode: 0o750 });
     }
   }
 
-  function loadState() {
+  function ensurePublicDirs() {
+    for (const d of [publicDir, publicJobsDir]) {
+      fs.mkdirSync(d, { recursive: true, mode: 0o750 });
+    }
+  }
+
+  function loadPublicStatus() {
     return (
-      readJsonSafe(stateFile, null) || {
+      readJsonStrict(publicStatusFile, null) || {
         environment: 'DEV',
+        stateCode: 'UP_TO_DATE',
         installedVersion: null,
         availableCandidate: null,
         lastCheckedAt: null,
@@ -91,58 +79,111 @@ export function createUpdaterStore({
     );
   }
 
-  function saveState(state) {
-    atomicWriteJson(stateFile, state);
+  function savePublicStatus(status) {
+    ensurePublicDirs();
+    atomicWriteJson(publicStatusFile, status, { mode: 0o640, gid: publicGid });
   }
 
-  function getJob(jobId) {
+  function getPublicJob(jobId) {
     if (!ID_PATTERN.test(String(jobId || ''))) return null;
-    return readJsonSafe(path.join(jobsDir, `${jobId}.json`), null);
+    const pubJob = readJsonStrict(path.join(publicJobsDir, `${jobId}.json`), null);
+    if (pubJob) return reconcileJobIfStale(pubJob);
+
+    const accepted = readJsonStrict(acceptedFile, null);
+    if (accepted && accepted.jobId === jobId) {
+      return reconcileJobIfStale(accepted);
+    }
+    return null;
   }
 
-  function saveJob(job) {
-    atomicWriteJson(path.join(jobsDir, `${job.jobId}.json`), job);
+  function savePublicJob(job) {
+    ensurePublicDirs();
+    atomicWriteJson(path.join(publicJobsDir, `${job.jobId}.json`), job, {
+      mode: 0o640,
+      gid: publicGid,
+    });
   }
 
-  function getCandidate(candidateId) {
-    if (!ID_PATTERN.test(String(candidateId || ''))) return null;
-    return readJsonSafe(path.join(candidatesDir, `${candidateId}.json`), null);
-  }
-
-  function saveCandidate(candidate) {
-    atomicWriteJson(path.join(candidatesDir, `${candidate.candidateId}.json`), candidate);
+  function reconcileJobIfStale(job) {
+    if (!job) return null;
+    const updatedMs = Date.parse(job.updatedAt || job.createdAt || '');
+    if (!Number.isFinite(updatedMs)) return job;
+    const ageMs = nowFn() - updatedMs;
+    if (job.status === 'QUEUED' && ageMs > STALE_QUEUED_MS) {
+      return {
+        ...job,
+        status: 'NEEDS_REVIEW',
+        stage: 'FAILED',
+        message: 'La solicitud no inició a tiempo en el host. Requiere revisión por SSH.',
+      };
+    }
+    if (job.status === 'RUNNING' && ageMs > STALE_RUNNING_MS) {
+      return {
+        ...job,
+        status: 'NEEDS_REVIEW',
+        stage: 'FAILED',
+        message:
+          'La operación excedió el tiempo máximo sin confirmar cierre. Requiere revisión por SSH.',
+      };
+    }
+    return job;
   }
 
   function getStatus() {
-    const state = loadState();
-    const activeJob = state.activeJobId ? getJob(state.activeJobId) : null;
-    const lastJob = state.lastJobId ? getJob(state.lastJobId) : null;
+    const status = loadPublicStatus();
+    const accepted = readJsonStrict(acceptedFile, null);
+    let activeJob = status.activeJobId ? getPublicJob(status.activeJobId) : null;
+    if (
+      !activeJob &&
+      accepted &&
+      ['QUEUED', 'RUNNING'].includes(accepted.status) &&
+      (!status.lastJobId || status.lastJobId !== accepted.jobId)
+    ) {
+      activeJob = reconcileJobIfStale(accepted);
+    }
+    const lastJob = status.lastJobId ? getPublicJob(status.lastJobId) : activeJob;
 
-    let candidate = state.availableCandidate;
+    let stateCode = status.stateCode || 'UP_TO_DATE';
+    if (activeJob?.status === 'NEEDS_REVIEW' || lastJob?.status === 'NEEDS_REVIEW') {
+      stateCode = 'NEEDS_REVIEW';
+    }
+
+    let candidate = status.availableCandidate;
     if (candidate && candidate.expiresAt && nowFn() > Date.parse(candidate.expiresAt)) {
       candidate = { ...candidate, expired: true };
     }
 
     return {
       environment: 'DEV',
-      installedVersion: state.installedVersion,
+      stateCode,
+      installedVersion: status.installedVersion,
       availableCandidate: candidate,
-      lastCheckedAt: state.lastCheckedAt,
-      lastResult: state.lastResult,
+      lastCheckedAt: status.lastCheckedAt,
+      lastResult: status.lastResult,
       activeJob: activeJob && ['QUEUED', 'RUNNING'].includes(activeJob.status) ? activeJob : null,
       lastJob,
     };
   }
 
+  function hasPendingInboxRequest() {
+    ensureAgentDirs();
+    return fs.readdirSync(inboxDir).some((name) => name.endsWith('.json'));
+  }
+
   function createCheckJob({ requestedBy, auditId }) {
-    ensureDirs();
-    const state = loadState();
-    const currentActive = state.activeJobId ? getJob(state.activeJobId) : null;
-    if (currentActive && ['QUEUED', 'RUNNING'].includes(currentActive.status)) {
+    ensureAgentDirs();
+    const userId = Number(requestedBy?.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return { status: 400, code: 'INVALID_USER', error: 'Administrador solicitante inválido.' };
+    }
+
+    const current = getStatus();
+    if (current.activeJob || hasPendingInboxRequest()) {
       return {
-        conflict: true,
+        status: 409,
+        code: 'JOB_IN_PROGRESS',
         error: 'Ya hay una operación de actualización en curso.',
-        activeJobId: currentActive.jobId,
+        activeJobId: current.activeJob?.jobId || null,
       };
     }
 
@@ -154,54 +195,79 @@ export function createUpdaterStore({
       action: 'check',
       status: 'QUEUED',
       stage: 'QUEUED',
-      message: 'Consulta iniciada...',
-      previousVersion: state.installedVersion?.label || null,
+      message: 'Consulta aceptada, esperando inicio del ejecutor...',
+      previousVersion: current.installedVersion?.label || null,
       targetVersion: null,
       candidateId: null,
-      requestedBy: { id: requestedBy?.id, email: requestedBy?.email },
+      requestedBy: { id: userId, email: String(requestedBy?.email || '') },
       createdAt: nowIso,
       updatedAt: nowIso,
       finishedAt: null,
     };
 
-    saveJob(job);
-    state.activeJobId = jobId;
-    state.lastJobId = jobId;
-    saveState(state);
-    atomicWriteJson(path.join(requestsDir, 'pending.json'), {
-      jobId,
-      action: 'check',
-      candidateId: null,
-    });
+    atomicWriteJson(acceptedFile, job, { mode: 0o640 });
+    atomicWriteJson(
+      path.join(inboxDir, `${jobId}.json`),
+      {
+        jobId,
+        auditId: job.auditId,
+        action: 'check',
+        candidateId: null,
+        requestedById: userId,
+        createdAt: nowIso,
+      },
+      { mode: 0o640 },
+    );
 
-    return { conflict: false, job };
+    return { status: 202, job };
   }
 
   function createApplyJob({ candidateId, idempotencyKey, requestedBy, auditId }) {
-    ensureDirs();
+    ensureAgentDirs();
+    const userId = Number(requestedBy?.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return { status: 400, code: 'INVALID_USER', error: 'Administrador solicitante inválido.' };
+    }
     if (!ID_PATTERN.test(String(candidateId || ''))) {
-      return { status: 400, error: 'Identificador de candidato inválido.' };
+      return {
+        status: 400,
+        code: 'INVALID_CANDIDATE_ID',
+        error: 'Identificador de candidato inválido.',
+      };
     }
     if (!IDEMPOTENCY_PATTERN.test(String(idempotencyKey || ''))) {
-      return { status: 400, error: 'Clave de idempotencia inválida.' };
+      return { status: 400, code: 'INVALID_IDEMPOTENCY', error: 'Clave de idempotencia inválida.' };
     }
 
-    const idempMap = readJsonSafe(idempotencyFile, {});
+    const idempMap = readJsonStrict(idempotencyFile, {});
     const existingIdemp = idempMap[idempotencyKey];
-    if (existingIdemp && existingIdemp.candidateId === candidateId) {
-      const existingJob = getJob(existingIdemp.jobId);
-      if (existingJob) {
+    if (existingIdemp) {
+      if (
+        existingIdemp.candidateId !== candidateId ||
+        Number(existingIdemp.requestedById) !== userId ||
+        existingIdemp.action !== 'apply'
+      ) {
         return {
-          status: 202,
-          deduplicated: true,
-          job: existingJob,
+          status: 409,
+          code: 'IDEMPOTENCY_CONFLICT',
+          error: 'La clave de idempotencia ya fue usada con otros parámetros.',
         };
+      }
+      const existingJob = getPublicJob(existingIdemp.jobId);
+      if (existingJob) {
+        return { status: 202, deduplicated: true, job: existingJob };
       }
     }
 
-    const state = loadState();
-    const currentActive = state.activeJobId ? getJob(state.activeJobId) : null;
-    if (currentActive && ['QUEUED', 'RUNNING'].includes(currentActive.status)) {
+    const current = getStatus();
+    if (current.stateCode === 'NEEDS_REVIEW') {
+      return {
+        status: 409,
+        code: 'NEEDS_REVIEW',
+        error: 'Hay una actualización pendiente de revisión por SSH antes de continuar.',
+      };
+    }
+    if (current.activeJob || hasPendingInboxRequest()) {
       return {
         status: 409,
         code: 'JOB_IN_PROGRESS',
@@ -209,44 +275,26 @@ export function createUpdaterStore({
       };
     }
 
-    const candidate = getCandidate(candidateId);
-    if (!candidate) {
+    const candidate = current.availableCandidate;
+    if (!candidate || candidate.candidateId !== candidateId) {
       return {
         status: 409,
-        code: 'CANDIDATE_NOT_FOUND',
-        error: 'La versión candidata ya no existe. Volvé a buscar actualizaciones.',
+        code: 'CANDIDATE_CHANGED',
+        error: 'La versión candidata ya no coincide con la última consulta. Volvé a buscar.',
       };
     }
-    if (candidate.consumedAt) {
-      return {
-        status: 409,
-        code: 'CANDIDATE_CONSUMED',
-        error: 'Esta actualización ya fue ejecutada. Consultá nuevamente.',
-      };
-    }
-    if (nowFn() > Date.parse(candidate.expiresAt)) {
+    if (candidate.expired || nowFn() > Date.parse(candidate.expiresAt)) {
       return {
         status: 409,
         code: 'CANDIDATE_EXPIRED',
         error: 'La consulta de actualización venció. Volvé a buscar actualizaciones.',
       };
     }
-    if (
-      candidate.requestedById &&
-      requestedBy?.id &&
-      Number(candidate.requestedById) !== Number(requestedBy.id)
-    ) {
+    if (Number(candidate.requestedById) !== userId) {
       return {
         status: 409,
         code: 'CANDIDATE_USER_MISMATCH',
         error: 'La versión candidata fue consultada por otro administrador.',
-      };
-    }
-    if (state.availableCandidate?.candidateId !== candidateId) {
-      return {
-        status: 409,
-        code: 'CANDIDATE_CHANGED',
-        error: 'Cambió la versión disponible. Volvé a buscar actualizaciones.',
       };
     }
 
@@ -258,44 +306,57 @@ export function createUpdaterStore({
       action: 'apply',
       status: 'QUEUED',
       stage: 'QUEUED',
-      message: 'Actualización en cola para ejecutarse...',
-      previousVersion: state.installedVersion?.label || null,
+      message: 'Actualización aceptada, esperando inicio del ejecutor...',
+      previousVersion: current.installedVersion?.label || null,
       targetVersion: candidate.label,
       candidateId,
-      requestedBy: { id: requestedBy?.id, email: requestedBy?.email },
+      requestedBy: { id: userId, email: String(requestedBy?.email || '') },
       createdAt: nowIso,
       updatedAt: nowIso,
       finishedAt: null,
     };
 
-    candidate.consumedAt = nowIso;
-    saveCandidate(candidate);
-    saveJob(job);
-    state.activeJobId = jobId;
-    state.lastJobId = jobId;
-    saveState(state);
-
-    idempMap[idempotencyKey] = { jobId, candidateId, createdAt: nowIso };
-    atomicWriteJson(idempotencyFile, idempMap);
-    atomicWriteJson(path.join(requestsDir, 'pending.json'), {
+    idempMap[idempotencyKey] = {
       jobId,
-      action: 'apply',
       candidateId,
-    });
+      action: 'apply',
+      requestedById: userId,
+      createdAt: nowIso,
+    };
+    const keys = Object.keys(idempMap);
+    if (keys.length > MAX_STORED_ITEMS) {
+      for (const k of keys.slice(0, keys.length - MAX_STORED_ITEMS)) delete idempMap[k];
+    }
+
+    atomicWriteJson(idempotencyFile, idempMap, { mode: 0o640 });
+    atomicWriteJson(acceptedFile, job, { mode: 0o640 });
+    atomicWriteJson(
+      path.join(inboxDir, `${jobId}.json`),
+      {
+        jobId,
+        auditId: job.auditId,
+        action: 'apply',
+        candidateId,
+        requestedById: userId,
+        createdAt: nowIso,
+      },
+      { mode: 0o640 },
+    );
 
     return { status: 202, deduplicated: false, job };
   }
 
-  function registerCandidateFromCheck({
+  function registerExecCandidate({
     backendImage,
     frontendImage,
+    commitSha = null,
     commitShort = null,
     pipelineId = null,
-    hasChanges = true,
-    requestedById = null,
-    candidateDir = null,
+    imagesJobId = null,
+    composeSha256 = null,
+    installedAtCheck = null,
+    requestedById,
   }) {
-    ensureDirs();
     const candidateId = crypto.randomBytes(16).toString('hex');
     const nowMs = nowFn();
     const expiresAt = new Date(nowMs + candidateTtlMs).toISOString();
@@ -303,37 +364,42 @@ export function createUpdaterStore({
       ? `develop@${commitShort}${pipelineId ? ` (#${pipelineId})` : ''}`
       : `develop (${shortDigest(backendImage)})`;
 
-    const candidate = {
+    const candDir = path.join(execCandidatesDir, candidateId);
+    fs.mkdirSync(candDir, { recursive: true, mode: 0o700 });
+    const record = {
       candidateId,
       environment: 'DEV',
       branch: 'develop',
       label,
+      commitSha,
       commitShort,
       pipelineId,
+      imagesJobId,
       backendImage,
       frontendImage,
       backendDigestShort: shortDigest(backendImage),
       frontendDigestShort: shortDigest(frontendImage),
-      hasChanges,
-      requestedById,
-      candidateDir,
+      composeSha256,
+      installedAtCheck,
+      requestedById: Number(requestedById),
       createdAt: new Date(nowMs).toISOString(),
       expiresAt,
       consumedAt: null,
     };
-    saveCandidate(candidate);
-    return candidate;
+    atomicWriteJson(path.join(candDir, 'record.json'), record, { mode: 0o600 });
+    return record;
   }
 
   return {
     getStatus,
-    getJob,
-    saveJob,
-    getCandidate,
-    loadState,
-    saveState,
+    getJob: getPublicJob,
+    loadPublicStatus,
+    savePublicStatus,
+    savePublicJob,
     createCheckJob,
     createApplyJob,
-    registerCandidateFromCheck,
+    registerExecCandidate,
+    execCandidatesDir,
+    publicJobsDir,
   };
 }

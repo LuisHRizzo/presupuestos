@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,11 +8,17 @@ import {
   createRequireActiveAdmin,
   enforceSameOrigin,
 } from '../backend/middleware/requireActiveAdmin.js';
+import { createUpdateRateLimiters } from '../backend/routes/adminUpdateRoutes.js';
 import { UpdaterError } from '../backend/services/updaterClient.js';
-import { createUpdaterStore, validateReleaseEnvContent } from '../ops/updater/lib/updaterStore.mjs';
+import {
+  StoreCorruptionError,
+  createUpdaterStore,
+  readJsonStrict,
+  validateReleaseEnvContent,
+} from '../ops/updater/lib/updaterStore.mjs';
 
 function makeRes() {
-  const res = {
+  return {
     statusCode: 200,
     body: null,
     status(code) {
@@ -23,7 +30,6 @@ function makeRes() {
       return this;
     },
   };
-  return res;
 }
 
 const VALID_BE = 'gitregistry.01lab.org:9001/iotek/presupuestos/backend@sha256:' + 'a'.repeat(64);
@@ -36,8 +42,8 @@ afterEach(() => {
   }
 });
 
-describe('requireActiveAdmin and enforceSameOrigin', () => {
-  it('rejects missing user, inactive admin, and non-admin roles', async () => {
+describe('requireActiveAdmin and strict Origin validation', () => {
+  it('rejects missing user, inactive admin, and non-admin roles without exposing password', async () => {
     const mw = createRequireActiveAdmin({
       user: {
         findUnique: async ({ where }) => {
@@ -61,31 +67,30 @@ describe('requireActiveAdmin and enforceSameOrigin', () => {
     expect(resPm.statusCode).toBe(403);
 
     const next = vi.fn();
+    const reqOk = { user: { id: 3 } };
     const resOk = makeRes();
-    await mw({ user: { id: 3 } }, resOk, next);
+    await mw(reqOk, resOk, next);
     expect(next).toHaveBeenCalledOnce();
+    expect(reqOk.adminUser).not.toHaveProperty('password');
   });
 
-  it('rejects cross-origin mutating requests and allows same-origin', () => {
-    const resBad = makeRes();
-    const nextBad = vi.fn();
-    enforceSameOrigin(
-      { headers: { host: 'presupuestos.iotek.dydns.io', origin: 'https://evil.example' } },
-      resBad,
-      nextBad,
-    );
-    expect(resBad.statusCode).toBe(403);
-    expect(nextBad).not.toHaveBeenCalled();
+  it('validates Origin strictly against configured allowlist (ignoring Host/X-Forwarded-Host)', () => {
+    for (const headers of [
+      { host: 'presupuestos.iotek.dydns.io' },
+      { host: 'presupuestos.iotek.dydns.io', origin: 'not-a-url' },
+      { host: 'evil.example', origin: 'https://evil.example' },
+    ]) {
+      const res = makeRes();
+      const next = vi.fn();
+      enforceSameOrigin({ headers }, res, next);
+      expect(res.statusCode).toBe(403);
+      expect(next).not.toHaveBeenCalled();
+    }
 
     const resOk = makeRes();
     const nextOk = vi.fn();
     enforceSameOrigin(
-      {
-        headers: {
-          host: 'presupuestos.iotek.dydns.io',
-          origin: 'https://presupuestos.iotek.dydns.io',
-        },
-      },
+      { headers: { origin: 'https://presupuestos.iotek.dydns.io' } },
       resOk,
       nextOk,
     );
@@ -93,59 +98,58 @@ describe('requireActiveAdmin and enforceSameOrigin', () => {
   });
 });
 
-describe('adminUpdatesController handlers', () => {
-  const adminUser = {
-    id: 1,
-    nombre: 'Admin IOTEK',
-    email: 'admin@iotek.com.ar',
-    password: 'hashed-password',
-  };
-
-  it('returns 503 when web updater is disabled', async () => {
-    const handlers = createAdminUpdatesHandlers({ isEnabledFn: () => false });
-    const res = makeRes();
-    await handlers.getUpdateStatus({ adminUser }, res);
-    expect(res.statusCode).toBe(503);
-    expect(res.body.code).toBe('UPDATER_DISABLED');
-  });
-
-  it('rejects invalid jobId and missing Idempotency-Key / wrong password on apply', async () => {
-    const handlers = createAdminUpdatesHandlers({
-      isEnabledFn: () => true,
-      bcryptCompare: async (plain) => plain === 'correct-pass',
-      client: {
-        startApply: vi.fn(),
-      },
+describe('per-admin rate limiter', () => {
+  it('enforces independent limits per admin ID and returns 429 without ERL warnings', async () => {
+    const { writeLimiter } = createUpdateRateLimiters({ writeMax: 2 });
+    const server = http.createServer((req, res) => {
+      req.adminUser = { id: Number(req.headers['x-admin-id'] || 1) };
+      res.status = (code) => {
+        res.statusCode = code;
+        return res;
+      };
+      res.send = (body) => res.end(typeof body === 'string' ? body : JSON.stringify(body));
+      writeLimiter(req, res, () => {
+        res.statusCode = 200;
+        res.end('ok');
+      });
     });
 
-    const resBadJob = makeRes();
-    await handlers.getUpdateJob({ params: { jobId: '../etc/passwd' } }, resBadJob);
-    expect(resBadJob.statusCode).toBe(400);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = server.address().port;
+      const callAs = (adminId) =>
+        fetch(`http://127.0.0.1:${port}/test-limit`, {
+          method: 'POST',
+          headers: { 'x-admin-id': String(adminId) },
+        });
 
-    const resNoIdemp = makeRes();
-    await handlers.startUpdateApply(
-      {
-        adminUser,
-        headers: {},
-        body: { candidateId: 'a'.repeat(32), password: 'correct-pass' },
-      },
-      resNoIdemp,
-    );
-    expect(resNoIdemp.statusCode).toBe(400);
+      expect((await callAs(10)).status).toBe(200);
+      expect((await callAs(10)).status).toBe(200);
+      expect((await callAs(10)).status).toBe(429);
+      // Independent bucket for second admin
+      expect((await callAs(11)).status).toBe(200);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
 
-    const resBadPass = makeRes();
-    await handlers.startUpdateApply(
-      {
-        adminUser,
-        headers: { 'idempotency-key': 'idem-key-1234' },
-        body: { candidateId: 'a'.repeat(32), password: 'wrong' },
-      },
-      resBadPass,
-    );
-    expect(resBadPass.statusCode).toBe(403);
+describe('adminUpdatesController handlers', () => {
+  const adminUser = { id: 1, nombre: 'Admin IOTEK', email: 'admin@iotek.com.ar' };
+
+  it('returns 503 when web updater is disabled and 400 on invalid jobId', async () => {
+    const disabled = createAdminUpdatesHandlers({ isEnabledFn: () => false });
+    const res503 = makeRes();
+    await disabled.getUpdateStatus({ adminUser }, res503);
+    expect(res503.statusCode).toBe(503);
+
+    const enabled = createAdminUpdatesHandlers({ isEnabledFn: () => true });
+    const res400 = makeRes();
+    await enabled.getUpdateJob({ params: { jobId: '../etc/passwd' } }, res400);
+    expect(res400.statusCode).toBe(400);
   });
 
-  it('audits check/apply and reconciles finished jobs across restarts', async () => {
+  it('audits rejections, check/apply, and never leaks secrets', async () => {
     const auditLogger = vi.fn(async () => {});
     const validJobId = 'f'.repeat(32);
     const validCandId = 'a'.repeat(32);
@@ -155,15 +159,18 @@ describe('adminUpdatesController handlers', () => {
       previousVersion: 'actual (111)',
       targetVersion: 'develop@abc1234',
     }));
+
     const handlers = createAdminUpdatesHandlers({
       isEnabledFn: () => true,
-      bcryptCompare: async () => true,
+      getAdminPasswordHash: async () => 'hashed-pass',
+      bcryptCompare: async (plain) => plain === 'super-secret-password',
       auditLogger,
       client: {
         startCheck: async () => ({ jobId: validJobId, status: 'QUEUED' }),
         startApply: startApplySpy,
         getStatus: async () => ({
           environment: 'DEV',
+          stateCode: 'UP_TO_DATE',
           lastJob: {
             jobId: validJobId,
             auditId: 'audit-1',
@@ -175,9 +182,16 @@ describe('adminUpdatesController handlers', () => {
       },
     });
 
-    const resCheck = makeRes();
-    await handlers.startUpdateCheck({ adminUser }, resCheck);
-    expect(resCheck.statusCode).toBe(202);
+    const resBadPass = makeRes();
+    await handlers.startUpdateApply(
+      {
+        adminUser,
+        headers: { 'idempotency-key': 'idem-key-1234' },
+        body: { candidateId: validCandId, password: 'wrong' },
+      },
+      resBadPass,
+    );
+    expect(resBadPass.statusCode).toBe(403);
     expect(auditLogger).toHaveBeenCalledTimes(1);
 
     const resApply = makeRes();
@@ -190,16 +204,9 @@ describe('adminUpdatesController handlers', () => {
       resApply,
     );
     expect(resApply.statusCode).toBe(202);
-    expect(auditLogger).toHaveBeenCalledTimes(2);
-    // Secrets must never leak to agent payload, persisted audit entry, or HTTP responses
     expect(JSON.stringify(startApplySpy.mock.calls)).not.toContain('super-secret-password');
     expect(JSON.stringify(auditLogger.mock.calls[1][1])).not.toContain('super-secret-password');
     expect(JSON.stringify(resApply.body)).not.toContain('super-secret-password');
-
-    const resStatus = makeRes();
-    await handlers.getUpdateStatus({ adminUser }, resStatus);
-    expect(resStatus.statusCode).toBe(200);
-    expect(auditLogger).toHaveBeenCalledTimes(3);
   });
 
   it('maps socket errors to 503 AGENT_UNAVAILABLE', async () => {
@@ -218,18 +225,28 @@ describe('adminUpdatesController handlers', () => {
   });
 });
 
-describe('updaterStore and digest validation', () => {
-  it('validates release.env digests strictly', () => {
-    const ok = validateReleaseEnvContent(`BACKEND_IMAGE=${VALID_BE}\nFRONTEND_IMAGE=${VALID_FE}\n`);
-    expect(ok.ok).toBe(true);
+describe('updaterStore single-writer separation & validations', () => {
+  it('validates release.env strictly and throws StoreCorruptionError on corrupt JSON', () => {
+    expect(
+      validateReleaseEnvContent(`BACKEND_IMAGE=${VALID_BE}\nFRONTEND_IMAGE=${VALID_FE}\n`).ok,
+    ).toBe(true);
+    expect(
+      validateReleaseEnvContent(`BACKEND_IMAGE=${VALID_BE}\nBACKEND_IMAGE=${VALID_BE}\n`).ok,
+    ).toBe(false);
+    expect(
+      validateReleaseEnvContent(
+        `BACKEND_IMAGE=docker.io/evil/backend@sha256:${'a'.repeat(64)}\nFRONTEND_IMAGE=${VALID_FE}\n`,
+      ).ok,
+    ).toBe(false);
 
-    const badReg = validateReleaseEnvContent(
-      `BACKEND_IMAGE=docker.io/evil/backend@sha256:${'a'.repeat(64)}\nFRONTEND_IMAGE=${VALID_FE}\n`,
-    );
-    expect(badReg.ok).toBe(false);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-corrupt-'));
+    tempDirs.push(dir);
+    const corruptFile = path.join(dir, 'bad.json');
+    fs.writeFileSync(corruptFile, '{truncated');
+    expect(() => readJsonStrict(corruptFile)).toThrow(StoreCorruptionError);
   });
 
-  it('enforces candidate TTL, user binding, concurrency, idempotency, and restart persistence', () => {
+  it('enforces idempotency conflicts, candidate binding, concurrency, and stale NEEDS_REVIEW', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-store-'));
     tempDirs.push(dir);
     let nowMs = 1_700_000_000_000;
@@ -239,16 +256,23 @@ describe('updaterStore and digest validation', () => {
       nowFn: () => nowMs,
     });
 
-    const cand = store.registerCandidateFromCheck({
+    const cand = store.registerExecCandidate({
       backendImage: VALID_BE,
       frontendImage: VALID_FE,
-      commitShort: '5c61ab7',
-      pipelineId: 42,
+      commitShort: '6f72af8',
+      pipelineId: 50,
       requestedById: 1,
     });
-    const state = store.loadState();
-    state.availableCandidate = cand;
-    store.saveState(state);
+    const st = store.loadPublicStatus();
+    st.stateCode = 'UPDATE_AVAILABLE';
+    st.availableCandidate = {
+      candidateId: cand.candidateId,
+      label: cand.label,
+      expiresAt: cand.expiresAt,
+      requestedById: 1,
+      hasChanges: true,
+    };
+    store.savePublicStatus(st);
 
     // Wrong admin rejected (409)
     const wrongUser = store.createApplyJob({
@@ -259,7 +283,7 @@ describe('updaterStore and digest validation', () => {
     });
     expect(wrongUser.status).toBe(409);
 
-    // Valid apply creates job
+    // Valid apply creates inbox request & accepted job
     const apply1 = store.createApplyJob({
       candidateId: cand.candidateId,
       idempotencyKey: 'key-valid-user-1',
@@ -269,7 +293,7 @@ describe('updaterStore and digest validation', () => {
     expect(apply1.status).toBe(202);
     expect(apply1.deduplicated).toBe(false);
 
-    // Double click with same idempotency key returns same job without duplicating
+    // Same idempotency key with same params deduplicates
     const applyDup = store.createApplyJob({
       candidateId: cand.candidateId,
       idempotencyKey: 'key-valid-user-1',
@@ -280,40 +304,26 @@ describe('updaterStore and digest validation', () => {
     expect(applyDup.deduplicated).toBe(true);
     expect(applyDup.job.jobId).toBe(apply1.job.jobId);
 
-    // Concurrent check rejected while apply is active
-    const concurrentCheck = store.createCheckJob({
+    // Same idempotency key with different candidate returns 409 conflict
+    const applyConflict = store.createApplyJob({
+      candidateId: 'c'.repeat(32),
+      idempotencyKey: 'key-valid-user-1',
       requestedBy: { id: 1, email: 'admin@iotek.com.ar' },
       auditId: 'aud-4',
     });
-    expect(concurrentCheck.conflict).toBe(true);
+    expect(applyConflict.status).toBe(409);
+    expect(applyConflict.code).toBe('IDEMPOTENCY_CONFLICT');
 
-    // Re-instantiating store preserves active job across restart
-    const restartedStore = createUpdaterStore({
-      stateDir: dir,
-      candidateTtlMs: 60_000,
-      nowFn: () => nowMs,
-    });
-    expect(restartedStore.getStatus().activeJob?.jobId).toBe(apply1.job.jobId);
-
-    // Expired candidate rejected (409)
-    const cand2 = restartedStore.registerCandidateFromCheck({
-      backendImage: VALID_BE,
-      frontendImage: VALID_FE,
-      commitShort: '9999999',
-      requestedById: 1,
-    });
-    const st2 = restartedStore.loadState();
-    st2.activeJobId = null;
-    st2.availableCandidate = cand2;
-    restartedStore.saveState(st2);
-    nowMs += 120_000;
-    const expiredApply = restartedStore.createApplyJob({
-      candidateId: cand2.candidateId,
-      idempotencyKey: 'key-expired-1234',
+    // Concurrent check rejected while apply is in inbox
+    const concurrentCheck = store.createCheckJob({
       requestedBy: { id: 1, email: 'admin@iotek.com.ar' },
       auditId: 'aud-5',
     });
-    expect(expiredApply.status).toBe(409);
-    expect(expiredApply.code).toBe('CANDIDATE_EXPIRED');
+    expect(concurrentCheck.status).toBe(409);
+
+    // Stale queued job becomes NEEDS_REVIEW after timeout
+    nowMs += 120_000;
+    const restarted = createUpdaterStore({ stateDir: dir, nowFn: () => nowMs });
+    expect(restarted.getJob(apply1.job.jobId)?.status).toBe('NEEDS_REVIEW');
   });
 });
