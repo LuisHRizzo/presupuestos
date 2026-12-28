@@ -182,6 +182,17 @@ export async function pullQuotesFromDolibarr({ userId }) {
         }
       }
 
+      const publicNotes = stripHtml(rp.note_public);
+      const privateNotes = stripHtml(rp.note_private);
+      const inferredProjectName =
+        (remoteRef && !remoteRef.startsWith('(PROV') ? remoteRef : '') ||
+        publicNotes
+          .split(/\r?\n/)
+          .find((l) => l.trim())
+          ?.trim() ||
+        remoteRef ||
+        `Presupuesto Dolibarr #${dolibarrId}`;
+
       if (existing) {
         const localItems = await prisma.quoteItem.findMany({
           where: { quoteId: existing.id },
@@ -189,14 +200,21 @@ export async function pullQuotesFromDolibarr({ userId }) {
         });
         const isPlaceholderOnly =
           localItems.length === 0 || (localItems.length === 1 && localItems[0].codigo === 'DOL-L1');
+        const shouldReplaceItems =
+          remoteLines.length > 0 && (isPlaceholderOnly || localItems.length < remoteLines.length);
 
         const updateData = {
           dolibarrId,
           dolibarrSyncedAt: now,
           status,
+          ...(existing.numero?.startsWith('DOL-PR-') &&
+          refClientClean &&
+          !quoteByNumero.has(refClientClean)
+            ? { numero: refClientClean, projectName: inferredProjectName }
+            : {}),
         };
 
-        if (isPlaceholderOnly && remoteLines.length > 0) {
+        if (shouldReplaceItems) {
           const mappedItems = remoteLines.map((line, idx) =>
             mapDolibarrProposalLine(line, idx, {
               currency,
@@ -286,17 +304,17 @@ export async function pullQuotesFromDolibarr({ userId }) {
       );
 
       let numero =
-        remoteRef && !remoteRef.startsWith('(PROV') && !quoteByNumero.has(remoteRef)
-          ? remoteRef
-          : `DOL-PR-${dolibarrId}`;
+        refClientClean && !quoteByNumero.has(refClientClean)
+          ? refClientClean
+          : remoteRef && !remoteRef.startsWith('(PROV') && !quoteByNumero.has(remoteRef)
+            ? remoteRef
+            : `DOL-PR-${dolibarrId}`;
       if (quoteByNumero.has(numero)) {
         numero = `DOL-PR-${dolibarrId}-${Date.now().toString().slice(-4)}`;
       }
 
       const localClient = rp.socid ? clientByDolibarrId.get(Number(rp.socid)) : null;
       const validUntil = fromUnixSeconds(rp.fin_validite);
-      const publicNotes = stripHtml(rp.note_public);
-      const privateNotes = stripHtml(rp.note_private);
 
       const createdQuote = await prisma.quote.create({
         data: {
@@ -307,7 +325,7 @@ export async function pullQuotesFromDolibarr({ userId }) {
           modalidad: 'IOTEC',
           currency,
           exchangeRate,
-          projectName: remoteRef || `Presupuesto Dolibarr #${dolibarrId}`,
+          projectName: inferredProjectName,
           projectDescription: publicNotes || null,
           notes: privateNotes || null,
           validUntil,

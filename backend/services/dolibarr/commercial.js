@@ -338,8 +338,24 @@ export async function pushQuoteToDolibarr(quoteId) {
     await dolibarrRequest(`/proposals/${dolibarrId}`, { method: 'PUT', body: payload });
     try {
       const remote = await dolibarrRequest(`/proposals/${dolibarrId}`);
-      if (!Array.isArray(remote?.lines) || remote.lines.length === 0) {
-        for (const item of quote.items || []) {
+      const remoteLines = Array.isArray(remote?.lines) ? remote.lines : [];
+      const remoteStatut = Number(remote?.statut ?? remote?.status ?? 0);
+      const localItems = quote.items || [];
+      const shouldReplaceLines =
+        remoteLines.length === 0 ||
+        (remoteStatut === 0 && remoteLines.length !== localItems.length);
+
+      if (shouldReplaceLines && localItems.length > 0) {
+        for (const rl of remoteLines) {
+          const lineId = Number(rl?.id ?? rl?.rowid);
+          if (!lineId) continue;
+          try {
+            await dolibarrRequest(`/proposals/${dolibarrId}/lines/${lineId}`, { method: 'DELETE' });
+          } catch {
+            // Ignora si la línea ya fue removida
+          }
+        }
+        for (const item of localItems) {
           const linePayload = {
             desc: sanitizeForLatin1(`${item.codigo ? `[${item.codigo}] ` : ''}${item.descripcion}`),
             subprice: Number(item.precioUnitario) || 0,
