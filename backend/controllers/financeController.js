@@ -66,8 +66,10 @@ export async function getProjectFinance(req, res) {
       return res.status(404).json({ error: 'Proyecto no encontrado.' });
 
     const defaultUsdRate = config.defaultUsdRate || 1200;
-    const summaryArs = computeSummaryInCurrency(project, 'ARS', defaultUsdRate);
-    const summaryUsd = computeSummaryInCurrency(project, 'USD', defaultUsdRate);
+    const projectUsdRate =
+      Number(project.exchangeRate) > 1 ? Number(project.exchangeRate) : defaultUsdRate;
+    const summaryArs = computeSummaryInCurrency(project, 'ARS', projectUsdRate);
+    const summaryUsd = computeSummaryInCurrency(project, 'USD', projectUsdRate);
 
     res.json({
       project: {
@@ -75,6 +77,7 @@ export async function getProjectFinance(req, res) {
         code: project.code,
         name: project.name,
         currency: project.currency,
+        exchangeRate: project.exchangeRate ?? null,
         budgetAmount: project.budgetAmount,
         iibbRatePct: project.iibbRatePct,
         gananciasRatePct: project.gananciasRatePct,
@@ -85,7 +88,8 @@ export async function getProjectFinance(req, res) {
       subscriptions: project.subscriptions,
       summaryArs,
       summaryUsd,
-      defaultUsdRate,
+      defaultUsdRate: projectUsdRate,
+      globalUsdRate: defaultUsdRate,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -193,15 +197,19 @@ export async function getFinanceOverview(req, res) {
 
     const defaultUsdRate = config.defaultUsdRate || 1200;
 
-    const projectRows = projects.map((p) => ({
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      status: p.status,
-      client: p.client,
-      summaryArs: computeSummaryInCurrency(p, 'ARS', defaultUsdRate),
-      summaryUsd: computeSummaryInCurrency(p, 'USD', defaultUsdRate),
-    }));
+    const projectRows = projects.map((p) => {
+      const projectUsdRate = Number(p.exchangeRate) > 1 ? Number(p.exchangeRate) : defaultUsdRate;
+      return {
+        id: p.id,
+        code: p.code,
+        name: p.name,
+        status: p.status,
+        client: p.client,
+        exchangeRate: p.exchangeRate ?? null,
+        summaryArs: computeSummaryInCurrency(p, 'ARS', projectUsdRate),
+        summaryUsd: computeSummaryInCurrency(p, 'USD', projectUsdRate),
+      };
+    });
 
     const generalPseudoProject = {
       invoices: generalInvoices,

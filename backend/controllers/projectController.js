@@ -288,6 +288,12 @@ export async function updateProject(req, res) {
     }
 
     const d = parsed.data;
+    if (d.exchangeRate !== undefined && req.user.role !== 'ADMIN') {
+      return res.status(403).json({
+        error:
+          'Solo un administrador puede modificar el tipo de cambio de referencia del proyecto.',
+      });
+    }
     if (
       d.status === 'EN_OBRA' &&
       (d.saleMode ?? existing.saleMode) === 'IOTEC' &&
@@ -308,6 +314,9 @@ export async function updateProject(req, res) {
         ...(d.saleMode !== undefined ? { saleMode: d.saleMode } : {}),
         ...(d.pmId !== undefined ? { pmId: d.pmId } : {}),
         ...(d.currency !== undefined ? { currency: d.currency } : {}),
+        ...(d.exchangeRate !== undefined
+          ? { exchangeRate: d.exchangeRate === null ? null : round2(d.exchangeRate) }
+          : {}),
         ...(d.budgetAmount !== undefined ? { budgetAmount: round2(d.budgetAmount) } : {}),
         ...(d.estimatedHours !== undefined ? { estimatedHours: round2(d.estimatedHours) } : {}),
         ...(d.iibbRatePct !== undefined ? { iibbRatePct: round2(d.iibbRatePct) } : {}),

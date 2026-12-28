@@ -526,6 +526,7 @@ model Project {
   pmId           Int
   pm             User              @relation("ProjectManager", fields: [pmId], references: [id])
   currency                   Currency              @default(USD)
+  exchangeRate               Float?
   saleMode                   SaleMode              @default(IOTEC)
   budgetAmount               Float                 @default(0)
   estimatedHours             Float                 @default(0)

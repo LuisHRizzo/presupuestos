@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 import { formatMoney } from '../../lib/format';
 import type { Currency, ProjectFinanceResponse } from '../../types';
@@ -25,23 +26,33 @@ export function FinanceSummaryPanel({
   onError,
   onOpenEntryWizard,
 }: FinanceSummaryPanelProps) {
+  const { isAdmin } = useAuth();
   const [iibbRate, setIibbRate] = useState(String(data.project.iibbRatePct ?? 3.5));
   const [gananciasRate, setGananciasRate] = useState(String(data.project.gananciasRatePct ?? 30));
+  const [exchangeRate, setExchangeRate] = useState(
+    data.project.exchangeRate ? String(data.project.exchangeRate) : '',
+  );
   const [savingRates, setSavingRates] = useState(false);
 
   useEffect(() => {
     setIibbRate(String(data.project.iibbRatePct ?? 3.5));
     setGananciasRate(String(data.project.gananciasRatePct ?? 30));
-  }, [data.project.iibbRatePct, data.project.gananciasRatePct]);
+    setExchangeRate(data.project.exchangeRate ? String(data.project.exchangeRate) : '');
+  }, [data.project.iibbRatePct, data.project.gananciasRatePct, data.project.exchangeRate]);
 
   const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingRates(true);
     try {
-      await api.patch(`/api/projects/${projectId}`, {
+      const payload: Record<string, number | null> = {
         iibbRatePct: Number(iibbRate) || 0,
         gananciasRatePct: Number(gananciasRate) || 0,
-      });
+      };
+      if (isAdmin) {
+        const trimmed = exchangeRate.trim();
+        payload.exchangeRate = trimmed === '' ? null : Number(trimmed);
+      }
+      await api.patch(`/api/projects/${projectId}`, payload);
       await onReload();
       onRatesUpdated?.();
     } catch (err) {
@@ -78,6 +89,23 @@ export function FinanceSummaryPanel({
         </div>
 
         <form onSubmit={handleSaveRates} className="flex flex-wrap items-center gap-3">
+          {isAdmin && (
+            <label
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"
+              title="Tipo de cambio de referencia del proyecto (vacío usa el global)"
+            >
+              TC ref ($)
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                placeholder={String(data.globalUsdRate ?? data.defaultUsdRate)}
+                value={exchangeRate}
+                onChange={(e) => setExchangeRate(e.target.value)}
+                className="w-24 rounded border border-slate-200 px-2 py-1 text-xs"
+              />
+            </label>
+          )}
           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
             IIBB (%)
             <input

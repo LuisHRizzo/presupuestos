@@ -150,6 +150,7 @@ export interface ProjectFinanceResponse {
     code: string;
     name: string;
     currency: Currency;
+    exchangeRate?: number | null;
     budgetAmount: number;
     iibbRatePct: number;
     gananciasRatePct: number;
@@ -161,6 +162,7 @@ export interface ProjectFinanceResponse {
   summaryArs: FinancialSummary;
   summaryUsd: FinancialSummary;
   defaultUsdRate: number;
+  globalUsdRate?: number;
 }
 
 export interface FinanceOverviewResponse {
