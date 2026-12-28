@@ -1,7 +1,7 @@
 import prisma from '../../lib/prisma.js';
 import { round2 } from '../../lib/pricing.js';
 import { hydrateProjectFromQuote } from '../../lib/projectQuoteSyncHelper.js';
-import { dolibarrRequest, fromUnixSeconds } from './client.js';
+import { dolibarrFetchAllPages, dolibarrRequest, fromUnixSeconds } from './client.js';
 
 export function mapDolibarrProposalStatus(remote) {
   const statut = Number(remote?.statut ?? remote?.status ?? 0);
@@ -107,16 +107,6 @@ export function mapDolibarrProposalLine(
   };
 }
 
-async function fetchDolibarrList(path) {
-  try {
-    const res = await dolibarrRequest(path);
-    return Array.isArray(res) ? res : [];
-  } catch (err) {
-    if (err.message?.includes('(404)')) return [];
-    throw err;
-  }
-}
-
 export async function pullQuotesFromDolibarr({ userId }) {
   const [config, clients, products, services, projects, existingQuotes] = await Promise.all([
     prisma.systemConfig.findUnique({ where: { id: 1 } }),
@@ -141,9 +131,10 @@ export async function pullQuotesFromDolibarr({ userId }) {
     }),
   ]);
 
-  const remoteProposals = await fetchDolibarrList(
-    '/proposals?sortfield=t.rowid&sortorder=DESC&limit=500',
-  );
+  const remoteProposals = await dolibarrFetchAllPages('/proposals', {
+    limit: 200,
+    query: { sortfield: 't.rowid', sortorder: 'DESC' },
+  });
 
   const defaultUsdRate = config?.defaultUsdRate || 1200;
   const clientByDolibarrId = new Map(clients.map((c) => [c.dolibarrId, c]));
@@ -178,16 +169,69 @@ export async function pullQuotesFromDolibarr({ userId }) {
       const status = mapDolibarrProposalStatus(rp);
       const fkProject = Number(rp.fk_project) || null;
       const linkedProject = fkProject ? projectByDolibarrId.get(fkProject) : null;
+      const currency = rp.multicurrency_code === 'ARS' ? 'ARS' : 'USD';
+      const exchangeRate = currency === 'ARS' ? defaultUsdRate : 1;
+
+      let remoteLines = Array.isArray(rp.lines) ? rp.lines : [];
+      if (remoteLines.length === 0) {
+        try {
+          const detail = await dolibarrRequest(`/proposals/${dolibarrId}`);
+          if (Array.isArray(detail?.lines)) remoteLines = detail.lines;
+        } catch {
+          // Mantiene líneas vacías si no está disponible el detalle
+        }
+      }
 
       if (existing) {
-        await prisma.quote.update({
-          where: { id: existing.id },
-          data: {
-            dolibarrId,
-            dolibarrSyncedAt: now,
-            status,
-          },
+        const localItems = await prisma.quoteItem.findMany({
+          where: { quoteId: existing.id },
+          select: { id: true, codigo: true },
         });
+        const isPlaceholderOnly =
+          localItems.length === 0 || (localItems.length === 1 && localItems[0].codigo === 'DOL-L1');
+
+        const updateData = {
+          dolibarrId,
+          dolibarrSyncedAt: now,
+          status,
+        };
+
+        if (isPlaceholderOnly && remoteLines.length > 0) {
+          const mappedItems = remoteLines.map((line, idx) =>
+            mapDolibarrProposalLine(line, idx, {
+              currency,
+              exchangeRate,
+              productByDolibarrId,
+              serviceByDolibarrId,
+            }),
+          );
+          updateData.subtotal = round2(
+            Number(currency === 'ARS' ? (rp.multicurrency_total_ht ?? rp.total_ht) : rp.total_ht) ||
+              mappedItems.reduce((acc, it) => acc + it.subtotal, 0),
+          );
+          updateData.totalIva = round2(
+            Number(
+              currency === 'ARS' ? (rp.multicurrency_total_tva ?? rp.total_tva) : rp.total_tva,
+            ) || mappedItems.reduce((acc, it) => acc + it.ivaAmount, 0),
+          );
+          updateData.total = round2(
+            Number(
+              currency === 'ARS' ? (rp.multicurrency_total_ttc ?? rp.total_ttc) : rp.total_ttc,
+            ) || updateData.subtotal + updateData.totalIva,
+          );
+          await prisma.$transaction([
+            prisma.quoteItem.deleteMany({ where: { quoteId: existing.id } }),
+            prisma.quote.update({
+              where: { id: existing.id },
+              data: { ...updateData, items: { create: mappedItems } },
+            }),
+          ]);
+        } else {
+          await prisma.quote.update({
+            where: { id: existing.id },
+            data: updateData,
+          });
+        }
         quoteByDolibarrId.set(dolibarrId, existing);
         if (linkedProject && (!linkedProject.quoteId || linkedProject.quoteId === existing.id)) {
           await hydrateProjectFromQuote(linkedProject.id, existing.id, {
@@ -201,10 +245,6 @@ export async function pullQuotesFromDolibarr({ userId }) {
         continue;
       }
 
-      const currency = rp.multicurrency_code === 'ARS' ? 'ARS' : 'USD';
-      const exchangeRate = currency === 'ARS' ? defaultUsdRate : 1;
-
-      const remoteLines = Array.isArray(rp.lines) ? rp.lines : [];
       const mappedItems =
         remoteLines.length > 0
           ? remoteLines.map((line, idx) =>

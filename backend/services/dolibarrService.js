@@ -24,6 +24,7 @@ export {
   pushQuoteToDolibarr,
 } from './dolibarr/commercial.js';
 export { pullQuotesFromDolibarr } from './dolibarr/quotePull.js';
+export { pullTasksFromDolibarr, pushAllTasksToDolibarr } from './dolibarr/taskSync.js';
 
 export {
   pullCatalogFromDolibarr,

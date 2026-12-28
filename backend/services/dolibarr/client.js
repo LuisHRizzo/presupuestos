@@ -102,6 +102,27 @@ export async function dolibarrRequest(path, { method = 'GET', body, query, overr
   return parsed;
 }
 
+export async function dolibarrFetchAllPages(
+  endpoint,
+  { limit = 200, maxPages = 50, query = {}, requester = dolibarrRequest } = {},
+) {
+  const all = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    let chunk = [];
+    try {
+      const res = await requester(endpoint, { query: { ...query, limit, page } });
+      if (Array.isArray(res)) chunk = res;
+    } catch (err) {
+      if (err.message?.includes('(404)')) break;
+      throw err;
+    }
+    if (chunk.length === 0) break;
+    all.push(...chunk);
+    if (chunk.length < limit) break;
+  }
+  return all;
+}
+
 export async function testDolibarrConnection(override = {}) {
   const statusData = await dolibarrRequest('/status', { override });
   let userInfo = null;

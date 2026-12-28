@@ -596,6 +596,8 @@ model ProjectTask {
   estimatedHours  Float         @default(0)
   loggedHours     Float         @default(0)
   order           Int           @default(0)
+  dolibarrId      Int?          @unique
+  dolibarrSyncedAt DateTime?
   timeLogs        TaskTimeLog[]
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt

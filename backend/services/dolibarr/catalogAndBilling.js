@@ -1,5 +1,10 @@
 import prisma from '../../lib/prisma.js';
-import { dolibarrRequest, sanitizeForLatin1, toUnixSeconds } from './client.js';
+import {
+  dolibarrFetchAllPages,
+  dolibarrRequest,
+  sanitizeForLatin1,
+  toUnixSeconds,
+} from './client.js';
 import { pushClientToDolibarr, pushSupplierToDolibarr } from './thirdparties.js';
 import { pushInvoiceAttachmentToDolibarr, syncDolibarrInvoicePaymentStatus } from './documents.js';
 
@@ -87,61 +92,73 @@ export async function pushServiceToDolibarr(serviceId) {
   return { serviceId: service.id, dolibarrId };
 }
 
-export async function pushAllCatalogToDolibarr() {
-  const [products, services] = await Promise.all([
+async function runWithConcurrency(items, concurrency, worker) {
+  const results = [];
+  for (let i = 0; i < items.length; i += concurrency) {
+    const chunk = items.slice(i, i + concurrency);
+    const settled = await Promise.all(chunk.map((item) => worker(item)));
+    results.push(...settled);
+  }
+  return results;
+}
+
+export async function pushAllCatalogToDolibarr({ batchSize = 150, concurrency = 6 } = {}) {
+  const [products, services, totalProductsCount, totalServicesCount] = await Promise.all([
     prisma.product.findMany({
-      where: { activo: true },
+      where: { activo: true, dolibarrId: null },
       select: { id: true, codigo: true },
       orderBy: { id: 'asc' },
     }),
     prisma.serviceItem.findMany({
-      where: { activo: true },
+      where: { activo: true, dolibarrId: null },
       select: { id: true, codigo: true },
       orderBy: { id: 'asc' },
     }),
+    prisma.product.count({ where: { activo: true } }),
+    prisma.serviceItem.count({ where: { activo: true } }),
   ]);
+
+  const queue = [
+    ...products.map((p) => ({ type: 'PRODUCT', id: p.id, codigo: p.codigo })),
+    ...services.map((s) => ({ type: 'SERVICE', id: s.id, codigo: s.codigo })),
+  ];
+  const batch = queue.slice(0, Math.max(1, batchSize));
+  const remaining = Math.max(0, queue.length - batch.length);
 
   let productsPushed = 0;
   let servicesPushed = 0;
   const errors = [];
 
-  for (const p of products) {
+  await runWithConcurrency(batch, concurrency, async (entry) => {
     try {
-      await pushProductToDolibarr(p.id);
-      productsPushed += 1;
+      if (entry.type === 'PRODUCT') {
+        await pushProductToDolibarr(entry.id);
+        productsPushed += 1;
+      } else {
+        await pushServiceToDolibarr(entry.id);
+        servicesPushed += 1;
+      }
     } catch (err) {
-      errors.push({ type: 'PRODUCT', codigo: p.codigo, error: err.message });
+      errors.push({ type: entry.type, codigo: entry.codigo, error: err.message });
     }
-  }
-
-  for (const s of services) {
-    try {
-      await pushServiceToDolibarr(s.id);
-      servicesPushed += 1;
-    } catch (err) {
-      errors.push({ type: 'SERVICE', codigo: s.codigo, error: err.message });
-    }
-  }
+  });
 
   return {
-    productsTotal: products.length,
+    productsTotal: totalProductsCount,
     productsPushed,
-    servicesTotal: services.length,
+    servicesTotal: totalServicesCount,
     servicesPushed,
+    pendingBeforeBatch: queue.length,
+    remaining,
     errors,
   };
 }
 
 export async function pullCatalogFromDolibarr(userId) {
-  let remoteItems = [];
-  try {
-    const res = await dolibarrRequest('/products', {
-      query: { limit: 200, sortfield: 't.rowid', sortorder: 'ASC' },
-    });
-    if (Array.isArray(res)) remoteItems = res;
-  } catch (err) {
-    if (!err.message.includes('(404)')) throw err;
-  }
+  const remoteItems = await dolibarrFetchAllPages('/products', {
+    limit: 200,
+    query: { sortfield: 't.rowid', sortorder: 'ASC' },
+  });
 
   let productsCreated = 0;
   let productsUpdated = 0;

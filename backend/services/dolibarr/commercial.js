@@ -336,6 +336,28 @@ export async function pushQuoteToDolibarr(quoteId) {
 
   if (dolibarrId) {
     await dolibarrRequest(`/proposals/${dolibarrId}`, { method: 'PUT', body: payload });
+    try {
+      const remote = await dolibarrRequest(`/proposals/${dolibarrId}`);
+      if (!Array.isArray(remote?.lines) || remote.lines.length === 0) {
+        for (const item of quote.items || []) {
+          const linePayload = {
+            desc: sanitizeForLatin1(`${item.codigo ? `[${item.codigo}] ` : ''}${item.descripcion}`),
+            subprice: Number(item.precioUnitario) || 0,
+            qty: Math.max(parseInt(item.cantidad, 10) || 1, 1),
+            tva_tx: Number(item.ivaPct) || 0,
+            remise_percent: Number(item.descuentoPct) || 0,
+            product_type: item.itemType === 'SERVICE' ? 1 : 0,
+          };
+          await dolibarrRequest(`/proposals/${dolibarrId}/line`, {
+            method: 'POST',
+            body: linePayload,
+          });
+          linesAdded += 1;
+        }
+      }
+    } catch {
+      // No bloquear si Dolibarr no permite inspeccionar líneas
+    }
   } else {
     const createdId = await dolibarrRequest('/proposals', { method: 'POST', body: payload });
     dolibarrId = Number(createdId?.id ?? createdId);

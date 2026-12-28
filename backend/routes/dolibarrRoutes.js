@@ -12,7 +12,9 @@ import {
   syncPushCatalogHandler,
   syncPullCatalogHandler,
   syncPullSuppliersHandler,
+  syncPullTasksHandler,
   syncPushSuppliersHandler,
+  syncPushTasksHandler,
   syncPullInvoicesHandler,
   syncPushInvoicesHandler,
   pushInvoiceHandler,
@@ -60,6 +62,18 @@ export function registerDolibarrRoutes(app) {
     requireAuth,
     requireRole('ADMIN'),
     syncPullProjectsHandler,
+  );
+  app.post(
+    '/api/dolibarr/tasks/sync-pull',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    syncPullTasksHandler,
+  );
+  app.post(
+    '/api/dolibarr/tasks/sync-push',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    syncPushTasksHandler,
   );
   app.post(
     '/api/dolibarr/quotes/:id/push',

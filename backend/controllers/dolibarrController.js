@@ -7,6 +7,7 @@ import {
   pullProjectsFromDolibarr,
   pullQuotesFromDolibarr,
   pullSuppliersFromDolibarr,
+  pullTasksFromDolibarr,
   pullUsersFromDolibarr,
   pushAllCatalogToDolibarr,
   pushAllClientsToDolibarr,
@@ -14,6 +15,7 @@ import {
   pushAllProjectsToDolibarr,
   pushAllQuotesToDolibarr,
   pushAllSuppliersToDolibarr,
+  pushAllTasksToDolibarr,
   pushAllUsersToDolibarr,
   pushClientToDolibarr,
   pushInvoiceToDolibarr,
@@ -210,12 +212,53 @@ export async function syncPullProjectsHandler(req, res) {
 // ── POST /api/dolibarr/catalog/sync-push ───────────────
 export async function syncPushCatalogHandler(req, res) {
   try {
-    const result = await pushAllCatalogToDolibarr();
+    const batchSize = Math.min(200, Math.max(10, parseInt(req.body?.batchSize, 10) || 150));
+    const result = await pushAllCatalogToDolibarr({ batchSize });
 
     await logAudit(req, {
       action: 'SYNC',
       entityType: 'PRODUCT',
-      summary: `${req.user.nombre} envió catálogo a Dolibarr (${result.productsPushed}/${result.productsTotal} productos, ${result.servicesPushed}/${result.servicesTotal} servicios)`,
+      summary: `${req.user.nombre} envió catálogo a Dolibarr (+${result.productsPushed} prod, +${result.servicesPushed} serv, restantes: ${result.remaining})`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/tasks/sync-pull ─────────────────
+export async function syncPullTasksHandler(req, res) {
+  try {
+    const projectId = req.body?.projectId ? parseInt(req.body.projectId, 10) : null;
+    const result = await pullTasksFromDolibarr({
+      projectId: projectId && !Number.isNaN(projectId) ? projectId : null,
+    });
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'PROJECT_TASK',
+      summary: `${req.user.nombre} importó tareas desde Dolibarr (+${result.created} nuevas, ${result.updated} actualizadas)`,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+}
+
+// ── POST /api/dolibarr/tasks/sync-push ─────────────────
+export async function syncPushTasksHandler(req, res) {
+  try {
+    const projectId = req.body?.projectId ? parseInt(req.body.projectId, 10) : null;
+    const result = await pushAllTasksToDolibarr({
+      projectId: projectId && !Number.isNaN(projectId) ? projectId : null,
+    });
+
+    await logAudit(req, {
+      action: 'SYNC',
+      entityType: 'PROJECT_TASK',
+      summary: `${req.user.nombre} envió tareas a Dolibarr (${result.pushed}/${result.total})`,
     });
 
     res.json(result);
