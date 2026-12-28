@@ -1,5 +1,6 @@
 import prisma from '../../lib/prisma.js';
 import { round2 } from '../../lib/pricing.js';
+import { hydrateProjectFromQuote } from '../../lib/projectQuoteSyncHelper.js';
 import { dolibarrRequest, fromUnixSeconds } from './client.js';
 
 export function mapDolibarrProposalStatus(remote) {
@@ -188,10 +189,11 @@ export async function pullQuotesFromDolibarr({ userId }) {
           },
         });
         quoteByDolibarrId.set(dolibarrId, existing);
-        if (linkedProject && !linkedProject.quoteId) {
-          await prisma.project.update({
-            where: { id: linkedProject.id },
-            data: { quoteId: existing.id },
+        if (linkedProject && (!linkedProject.quoteId || linkedProject.quoteId === existing.id)) {
+          await hydrateProjectFromQuote(linkedProject.id, existing.id, {
+            importMaterials: true,
+            createDefaultPhases: true,
+            updateBudget: false,
           });
           linkedProject.quoteId = existing.id;
         }
@@ -285,9 +287,10 @@ export async function pullQuotesFromDolibarr({ userId }) {
       quoteByNumero.set(createdQuote.numero, createdQuote);
 
       if (linkedProject && !linkedProject.quoteId) {
-        await prisma.project.update({
-          where: { id: linkedProject.id },
-          data: { quoteId: createdQuote.id },
+        await hydrateProjectFromQuote(linkedProject.id, createdQuote.id, {
+          importMaterials: true,
+          createDefaultPhases: true,
+          updateBudget: false,
         });
         linkedProject.quoteId = createdQuote.id;
       }

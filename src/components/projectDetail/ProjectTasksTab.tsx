@@ -23,6 +23,7 @@ export function ProjectTasksTab({
 }: ProjectTasksTabProps) {
   const [newPhaseName, setNewPhaseName] = useState('');
   const [newPhaseMilestone, setNewPhaseMilestone] = useState(false);
+  const [creatingDefaultPhases, setCreatingDefaultPhases] = useState(false);
 
   const [taskTitle, setTaskTitle] = useState('');
   const [taskPhaseId, setTaskPhaseId] = useState<number | ''>('');
@@ -127,8 +128,36 @@ export function ProjectTasksTab({
     }
   };
 
+  const handleCreateDefaultPhases = async () => {
+    setCreatingDefaultPhases(true);
+    try {
+      await api.post(`/api/projects/${project.id}/default-phases`, {});
+      await onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error creando fases estándar');
+    } finally {
+      setCreatingDefaultPhases(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {isPrivileged && project.phases.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>
+            Este proyecto todavía no tiene fases creadas para organizar tareas ni el Gantt.
+          </span>
+          <button
+            type="button"
+            disabled={creatingDefaultPhases}
+            onClick={handleCreateDefaultPhases}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#071A2B] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0C3A5E] disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5 text-[#29A8DC]" />
+            {creatingDefaultPhases ? 'Creando...' : 'Crear fases estándar IOTEK'}
+          </button>
+        </div>
+      )}
       {isPrivileged && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <form

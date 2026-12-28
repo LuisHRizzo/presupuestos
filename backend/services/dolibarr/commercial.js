@@ -1,5 +1,6 @@
 import prisma from '../../lib/prisma.js';
 import { syncDefaultProjectCommissions } from '../../controllers/commissionController.js';
+import { DEFAULT_PHASES } from '../../lib/projectHelpers.js';
 import { dolibarrRequest, fromUnixSeconds, sanitizeForLatin1, toUnixSeconds } from './client.js';
 import { pushClientToDolibarr } from './thirdparties.js';
 
@@ -256,6 +257,12 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
       } else {
         updated += 1;
       }
+      const phaseCount = await prisma.projectPhase.count({ where: { projectId: localProject.id } });
+      if (phaseCount === 0) {
+        await prisma.projectPhase.createMany({
+          data: DEFAULT_PHASES.map((ph) => ({ ...ph, projectId: localProject.id })),
+        });
+      }
     } else {
       let code = ref || `DOL-${dolibarrId}`;
       const codeTaken = await prisma.project.findUnique({ where: { code } });
@@ -275,6 +282,7 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
           targetEndDate,
           dolibarrId,
           dolibarrSyncedAt: now,
+          phases: { create: DEFAULT_PHASES },
         },
       });
       await syncDefaultProjectCommissions(createdProj.id);

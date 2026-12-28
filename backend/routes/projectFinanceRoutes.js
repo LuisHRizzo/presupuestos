@@ -22,6 +22,10 @@ import {
   toggleProjectLock,
 } from '../controllers/projectController.js';
 import {
+  createDefaultProjectPhases,
+  linkQuoteToProject,
+} from '../controllers/projectQuoteLinkController.js';
+import {
   getProjectFinance,
   getFinanceOverview,
   createInvoice,
@@ -76,6 +80,18 @@ export function registerProjectFinanceRoutes(app) {
     requireAuth,
     requireRole('ADMIN', 'PM'),
     applyProjectTemplate,
+  );
+  app.post(
+    '/api/projects/:id/link-quote',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    linkQuoteToProject,
+  );
+  app.post(
+    '/api/projects/:id/default-phases',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    createDefaultProjectPhases,
   );
   app.put(
     '/api/projects/:id/activation',

@@ -132,21 +132,19 @@ export async function resolveProjectCreationInputs(data) {
     const supplierMap = new Map(suppliers.map((s) => [s.nombre.trim().toUpperCase(), s.id]));
 
     for (const item of effectiveItems) {
-      if (item.itemType === 'PRODUCT') {
-        const provName = item.productId ? productProviderMap.get(item.productId) : null;
-        const matchedSupplierId = provName
-          ? (supplierMap.get(String(provName).trim().toUpperCase()) ?? null)
-          : null;
-        materialsToCreate.push({
-          productId: item.productId ?? null,
-          codigo: item.codigo || null,
-          descripcion: item.descripcion,
-          cantidad: item.cantidad || 1,
-          unidad: item.unidad || 'u',
-          supplierId: matchedSupplierId,
-          status: 'PENDIENTE',
-        });
-      }
+      const provName = item.productId ? productProviderMap.get(item.productId) : null;
+      const matchedSupplierId = provName
+        ? (supplierMap.get(String(provName).trim().toUpperCase()) ?? null)
+        : null;
+      materialsToCreate.push({
+        productId: item.productId ?? null,
+        codigo: item.codigo || null,
+        descripcion: item.descripcion,
+        cantidad: item.cantidad || 1,
+        unidad: item.unidad || 'u',
+        supplierId: matchedSupplierId,
+        status: 'PENDIENTE',
+      });
     }
   }
 

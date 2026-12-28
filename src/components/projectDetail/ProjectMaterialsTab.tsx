@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { PackageCheck, Plus, Trash2 } from 'lucide-react';
+import { Download, PackageCheck, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { MATERIAL_STATUS_META } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
@@ -36,6 +36,7 @@ export function ProjectMaterialsTab({
   const [deliveryNotes, setDeliveryNotes] = useState<DeliveryNote[]>([]);
   const [deliveredByMaterialId, setDeliveredByMaterialId] = useState<Record<number, number>>({});
   const [showRemitoModal, setShowRemitoModal] = useState(false);
+  const [syncingQuote, setSyncingQuote] = useState(false);
 
   const loadDeliveryNotes = useCallback(async () => {
     try {
@@ -99,26 +100,57 @@ export function ProjectMaterialsTab({
     }
   };
 
+  const handleSyncFromQuote = async () => {
+    if (!project.quoteId) return;
+    setSyncingQuote(true);
+    try {
+      await api.post(`/api/projects/${project.id}/link-quote`, {
+        quoteId: project.quoteId,
+        importMaterials: true,
+        createDefaultPhases: false,
+        updateBudget: false,
+      });
+      await onReload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Error trayendo ítems del presupuesto');
+    } finally {
+      setSyncingQuote(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-slate-500">
           Registrá materiales del proyecto y emití remitos de entrega totales o parciales por fecha.
         </div>
-        <button
-          type="button"
-          disabled={!hasPendingMaterials}
-          onClick={() => setShowRemitoModal(true)}
-          title={
-            hasPendingMaterials
-              ? 'Armar nuevo remito de entrega'
-              : 'No hay materiales con saldo pendiente para entregar'
-          }
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#071A2B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0C3A5E] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <PackageCheck className="h-4 w-4 text-[#29A8DC]" />
-          Nuevo Remito
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isPrivileged && project.quoteId && (
+            <button
+              type="button"
+              disabled={syncingQuote}
+              onClick={handleSyncFromQuote}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#29A8DC] bg-white px-3 py-2 text-xs font-semibold text-[#0C3A5E] hover:bg-sky-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-[#29A8DC]" />
+              {syncingQuote ? 'Trayendo...' : 'Traer ítems del presupuesto'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!hasPendingMaterials}
+            onClick={() => setShowRemitoModal(true)}
+            title={
+              hasPendingMaterials
+                ? 'Armar nuevo remito de entrega'
+                : 'No hay materiales con saldo pendiente para entregar'
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#071A2B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0C3A5E] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <PackageCheck className="h-4 w-4 text-[#29A8DC]" />
+            Nuevo Remito
+          </button>
+        </div>
       </div>
 
       {isPrivileged && (
