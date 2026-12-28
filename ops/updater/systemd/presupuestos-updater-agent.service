@@ -8,7 +8,7 @@ User=presupuestos-updater
 Group=presupuestos-updater
 RuntimeDirectory=presupuestos-updater
 RuntimeDirectoryMode=0750
-StateDirectory=presupuestos-updater
+StateDirectory=presupuestos-updater/agent
 StateDirectoryMode=0750
 Environment=UPDATER_SOCKET_PATH=/run/presupuestos-updater/updater.sock
 Environment=UPDATER_STATE_DIR=/var/lib/presupuestos-updater

@@ -42,7 +42,7 @@ sudo install -o root -g root -m 0644 ops/updater/lib/storeFs.mjs /usr/local/lib/
 sudo install -o root -g root -m 0644 ops/updater/lib/updaterStore.mjs /usr/local/lib/presupuestos-updater/lib/updaterStore.mjs
 sudo install -o root -g root -m 0750 ops/updater/executor.sh /usr/local/lib/presupuestos-updater/executor.sh
 sudo install -o root -g root -m 0750 ops/updater/actualizar.sh /usr/local/lib/presupuestos-updater/actualizar.sh
-sudo install -o root -g root -m 0750 ops/updater/actualizar.sh /opt/iotek/presupuestos/actualizar.sh
+sudo install -o root -g "$(id -gn iotek)" -m 0750 ops/updater/actualizar.sh /opt/iotek/presupuestos/actualizar.sh
 ```
 
 4. Aprovisionar secretos solo para `root` (usando ruta explícita del usuario `iotek`, nunca `~/` bajo `sudo`):
@@ -68,12 +68,17 @@ sudo systemctl enable --now presupuestos-updater-agent.service
 
 ```sh
 cd /opt/iotek/presupuestos
-export UPDATER_SOCKET_GID="$(getent group presupuestos-updater | cut -d: -f3)"
-sudo -E docker compose -p presupuestos --env-file .env --env-file release.env \
+gid=$(id -g presupuestos-updater) || exit 1
+if grep -q '^UPDATER_SOCKET_GID=' .env; then
+  sed -i "s/^UPDATER_SOCKET_GID=.*/UPDATER_SOCKET_GID=$gid/" .env
+else
+  printf '\nUPDATER_SOCKET_GID=%s\n' "$gid" >> .env
+fi
+sudo docker compose -p presupuestos --env-file .env --env-file release.env \
   -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml up -d --wait
 ```
 
-_(Sugerencia: agregar `UPDATER_SOCKET_GID=<gid>` en `/opt/iotek/presupuestos/.env` para que `./actualizar.sh` por SSH no requiera `export` manual)._
+Ejecutá `./actualizar.sh --check` como iotek. El ejecutor de systemd utiliza la copia y las credenciales independientes de root.
 
 ## 2. Verificación
 
@@ -97,7 +102,14 @@ En la web (`Configuración -> Actualizaciones`), iniciá sesión como `ADMIN` y 
   1. Leé el timestamp en `.actualizar.pendiente` (`<stamp>` en `backups/<stamp>/`).
   2. Revisá logs de Docker: `sudo docker compose -p presupuestos --env-file .env --env-file release.env -f compose.deploy.yml -f compose.logging.yml -f compose.updater.yml logs --tail=100 backend frontend`.
   3. Para volver a las imágenes anteriores (solo si el esquema de base es compatible):
-     `cd /opt/iotek/presupuestos && sudo ./actualizar.sh --rollback <stamp>` (o restaurá `actualizar.sh.bak.*` si necesitás volver al script previo).
+     `cd /opt/iotek/presupuestos && ./actualizar.sh --rollback AAAAMMDD_HHMMSS` como iotek para respaldos propios.
+
+Para un respaldo de root, verificá la compatibilidad del esquema y sustituí la fecha antes de ejecutar:
+
+```sh
+sudo PRESUPUESTOS_DEPLOY_DIR=/opt/iotek/presupuestos DOCKER_CONFIG=/etc/presupuestos-updater/docker \
+  /usr/local/lib/presupuestos-updater/actualizar.sh --rollback AAAAMMDD_HHMMSS
+```
 
 ## 4. Desactivación / Desinstalación
 

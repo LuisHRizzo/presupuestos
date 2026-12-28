@@ -28,13 +28,14 @@ export GITLAB_TOKEN_FILE="${GITLAB_TOKEN_FILE:-/etc/presupuestos-updater/gitlab.
 export DOCKER_CONFIG="${DOCKER_CONFIG:-/etc/presupuestos-updater/docker}"
 
 CURRENT_JOB_ID=""
+CURRENT_ACTION=""
 CURRENT_STAGE="QUEUED"
 
 publish_job_stage() {
   local job_id=$1 action=$2 status=$3 stage=$4 msg=$5 prev=${6:-} target=${7:-} cand_id=${8:-} audit_id=${9:-}
   CURRENT_STAGE="$stage"
   node --input-type=module -e '
-import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const { createUpdaterStore, readJsonStrict } = await import(process.argv[1]);
 const [stateDir, pubGidRaw, jobId, action, status, stage, msg, prev, target, candId, auditId] = process.argv.slice(2);
 const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
 const store = createUpdaterStore({ stateDir, publicGid });
@@ -68,11 +69,11 @@ on_unexpected_exit() {
   if [[ $rc -ne 0 && -n "$CURRENT_JOB_ID" ]]; then
     local final_status="FAILED"
     local final_msg="La operación se interrumpió inesperadamente."
-    if [[ "$CURRENT_STAGE" == "APPLYING" || "$CURRENT_STAGE" == "VERIFYING" ]]; then
+    if [[ -f "$DEPLOY_DIR/.actualizar.pendiente" || "$CURRENT_STAGE" == "APPLYING" || "$CURRENT_STAGE" == "VERIFYING" ]]; then
       final_status="NEEDS_REVIEW"
       final_msg="La actualización se interrumpió durante el despliegue. Requiere revisión por SSH."
     fi
-    publish_job_stage "$CURRENT_JOB_ID" "apply" "$final_status" "FAILED" "$final_msg" || true
+    publish_job_stage "$CURRENT_JOB_ID" "$CURRENT_ACTION" "$final_status" "FAILED" "$final_msg" || true
   fi
 }
 trap on_unexpected_exit EXIT
@@ -81,22 +82,28 @@ process_request() {
   local claimed_file=$1
   [[ -f "$claimed_file" && ! -L "$claimed_file" ]] || return 0
 
-  readarray -t FIELDS < <(node --input-type=module -e '
+  local fields
+  fields=$(node --input-type=module -e '
 import fs from "node:fs";
 const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-if (!/^[a-f0-9]{16,64}$/.test(String(d.jobId || ""))) process.exit(2);
+if (typeof d.jobId !== "string" || !/^[a-f0-9]{16,64}$/.test(d.jobId)) process.exit(2);
 if (d.action !== "check" && d.action !== "apply") process.exit(3);
-if (!Number.isInteger(Number(d.requestedById)) || Number(d.requestedById) <= 0) process.exit(4);
-if (d.action === "apply" && !/^[a-f0-9]{16,64}$/.test(String(d.candidateId || ""))) process.exit(5);
+if (!Number.isSafeInteger(d.requestedById) || d.requestedById <= 0) process.exit(4);
+if (d.action === "apply" && (typeof d.candidateId !== "string" || !/^[a-f0-9]{16,64}$/.test(d.candidateId))) process.exit(5);
+if (d.auditId && !/^[a-zA-Z0-9_-]{1,128}$/.test(d.auditId)) process.exit(6);
 console.log(d.jobId);
 console.log(d.action);
-console.log(d.candidateId || "");
+console.log(d.action === "apply" ? d.candidateId : "");
 console.log(String(d.requestedById));
 console.log(String(d.auditId || d.jobId));
 ' "$claimed_file") || return 1
+  local -a FIELDS
+  readarray -t FIELDS <<< "$fields"
 
   local job_id="${FIELDS[0]}" action="${FIELDS[1]}" cand_id="${FIELDS[2]}" req_uid="${FIELDS[3]}" audit_id="${FIELDS[4]}"
   CURRENT_JOB_ID="$job_id"
+  CURRENT_ACTION="$action"
+  CURRENT_STAGE=QUEUED
 
   if [[ "$action" == "check" ]]; then
     publish_job_stage "$job_id" "check" "RUNNING" "CHECKING" "Consultando última versión de develop en GitLab..." "" "" "" "$audit_id"
@@ -109,7 +116,7 @@ console.log(String(d.auditId || d.jobId));
       node --input-type=module -e '
 import fs from "node:fs";
 import path from "node:path";
-import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const { createUpdaterStore, readJsonStrict } = await import(process.argv[1]);
 const [stateDir, pubGidRaw, jobId, outJson, workDir, reqUidStr, auditId] = process.argv.slice(2);
 const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
 const store = createUpdaterStore({ stateDir, publicGid });
@@ -145,6 +152,7 @@ if (res.stateCode === "NEEDS_REVIEW") {
   const destDir = path.join(store.execCandidatesDir, cand.candidateId);
   fs.renameSync(path.join(workDir, "release.env"), path.join(destDir, "release.env"));
   fs.renameSync(path.join(workDir, "compose.deploy.yml"), path.join(destDir, "compose.deploy.yml"));
+  fs.renameSync(path.join(workDir, "meta.json"), path.join(destDir, "meta.json"));
   fs.chmodSync(path.join(destDir, "release.env"), 0o600);
   fs.chmodSync(path.join(destDir, "compose.deploy.yml"), 0o600);
 
@@ -192,7 +200,7 @@ store.savePublicStatus(st);
     else
       publish_job_stage "$job_id" "check" "FAILED" "FAILED" "No se pudo consultar la actualización en GitLab o Docker." "" "" "" "$audit_id"
       node --input-type=module -e '
-import { createUpdaterStore } from process.argv[1];
+const { createUpdaterStore } = await import(process.argv[1]);
 const store = createUpdaterStore({ stateDir: process.argv[2], publicGid: process.argv[3] ? Number(process.argv[3]) : null });
 const st = store.loadPublicStatus();
 st.activeJobId = null;
@@ -209,7 +217,13 @@ store.savePublicStatus(st);
     local stage_file="$STAGED_DIR/$job_id-stage.txt"
     local result_json="$STAGED_DIR/$job_id-apply.json"
 
-    if [[ ! -f "$record_file" || -L "$record_file" ]]; then
+    exec 9>>"$DEPLOY_DIR/.actualizar.lock"
+    if ! flock -n 9; then
+      publish_job_stage "$job_id" "apply" "FAILED" "FAILED" "Hay una operación en curso." "" "" "$cand_id" "$audit_id"
+      CURRENT_JOB_ID=""
+      return 1
+    fi
+    if [[ ! -f "$record_file" || -L "$record_file" || -L "$cand_dir" ]]; then
       publish_job_stage "$job_id" "apply" "FAILED" "FAILED" "El candidato de actualización no existe o expiró." "" "" "$cand_id" "$audit_id"
       CURRENT_JOB_ID=""
       return 1
@@ -219,21 +233,35 @@ store.savePublicStatus(st);
     validation_err=$(node --input-type=module -e '
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { createUpdaterStore, atomicWriteJson, readJsonStrict } from process.argv[1];
+import path from "node:path";
+const { createUpdaterStore, atomicWriteJson, readJsonStrict, validateReleaseEnvContent } = await import(process.argv[1]);
 const [stateDir, pubGidRaw, recordPath, reqUidStr, deployDir, candId] = process.argv.slice(2);
 const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
 const store = createUpdaterStore({ stateDir, publicGid });
 const rec = readJsonStrict(recordPath, null);
 const st = store.loadPublicStatus();
-if (!rec) { console.log("Registro de candidato inválido."); process.exit(0); }
+if (!rec || rec.candidateId !== candId || rec.branch !== "develop" || rec.environment !== "DEV" ||
+    !Number.isFinite(Date.parse(rec.expiresAt)) || !rec.installedAtCheck || !rec.composeSha256) {
+  console.log("Registro de candidato inválido."); process.exit(0);
+}
+function matches(dir, expected) {
+  const file = path.join(dir, "release.env");
+  if (!fs.lstatSync(file).isFile()) return false;
+  const pair = validateReleaseEnvContent(fs.readFileSync(file, "utf8"));
+  return pair.ok && pair.backendImage === expected.backendImage && pair.frontendImage === expected.frontendImage;
+}
+const meta = readJsonStrict(path.join(path.dirname(recordPath), "meta.json"), null);
+if (!meta || meta.pipelineId !== rec.pipelineId || meta.imagesJobId !== rec.imagesJobId ||
+    meta.commitSha !== rec.commitSha || !matches(path.dirname(recordPath), rec)) {
+  console.log("Las imágenes no coinciden con la versión confirmada."); process.exit(0);
+}
 if (rec.consumedAt) { console.log("El candidato ya fue consumido."); process.exit(0); }
 if (Date.now() > Date.parse(rec.expiresAt)) { console.log("El candidato expiró."); process.exit(0); }
 if (Number(rec.requestedById) !== Number(reqUidStr)) { console.log("El candidato pertenece a otro administrador."); process.exit(0); }
 if (st.availableCandidate?.candidateId !== candId) { console.log("Cambió el candidato activo."); process.exit(0); }
 const composeCur = crypto.createHash("sha256").update(fs.readFileSync(`${deployDir}/compose.deploy.yml`)).digest("hex");
 if (rec.composeSha256 && composeCur !== rec.composeSha256) { console.log("Cambió compose.deploy.yml desde la consulta."); process.exit(0); }
-const relCur = fs.readFileSync(`${deployDir}/release.env`, "utf8");
-if (rec.installedAtCheck && (!relCur.includes(rec.installedAtCheck.backendImage) || !relCur.includes(rec.installedAtCheck.frontendImage))) {
+if (!matches(deployDir, rec.installedAtCheck) || fs.existsSync(path.join(deployDir, ".actualizar.pendiente"))) {
   console.log("La versión instalada cambió desde la consulta.");
   process.exit(0);
 }
@@ -260,7 +288,7 @@ console.log("OK");
         fi
         sleep 2
       done
-    ) &
+    ) 9>&- &
     local watch_pid=$!
 
     set +e
@@ -272,7 +300,7 @@ console.log("OK");
     wait "$watch_pid" 2>/dev/null || true
 
     node --input-type=module -e '
-import { createUpdaterStore, readJsonStrict } from process.argv[1];
+const { createUpdaterStore, readJsonStrict } = await import(process.argv[1]);
 const [stateDir, pubGidRaw, jobId, resultJson, rcStr, auditId, candId] = process.argv.slice(2);
 const rc = Number(rcStr);
 const publicGid = pubGidRaw ? Number(pubGidRaw) : null;
@@ -329,8 +357,10 @@ for req_file in "$INBOX_DIR"/*.json; do
   [[ -f "$req_file" && ! -L "$req_file" ]] || continue
   base=$(basename "$req_file")
   claimed="$CLAIMED_DIR/$base"
-  if mv -n "$req_file" "$claimed" 2>/dev/null; then
-    process_request "$claimed" || true
+  [[ "$base" =~ ^[0-9a-f]{16,64}\.json$ ]] || continue
+  if mv -T "$req_file" "$claimed"; then
+    process_request "$claimed"
+    exec 9>&-
     rm -f "$claimed"
   fi
 done

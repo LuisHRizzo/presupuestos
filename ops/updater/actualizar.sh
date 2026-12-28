@@ -5,7 +5,10 @@ umask 077
 DEPLOY_DIR="${PRESUPUESTOS_DEPLOY_DIR:-$(cd -- "$(dirname -- "$0")" && pwd)}"
 cd -- "$DEPLOY_DIR"
 
-exec 9>.actualizar.lock
+# Reuse the executor's locked file description during candidate validation and apply.
+if [[ ! /proc/self/fd/9 -ef .actualizar.lock ]]; then
+  exec 9>>.actualizar.lock
+fi
 flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
 
 work=$(mktemp -d ./.actualizar.XXXXXXXX)
@@ -215,15 +218,15 @@ if [[ "$mode" == --check-json ]]; then
   if [[ -f .actualizar.pendiente ]]; then
     state_code="NEEDS_REVIEW"
     status_msg="Existe un marcador .actualizar.pendiente. Revisá el estado por SSH."
-  elif ! cmp -s release.env "$CAND_DIR/release.env"; then
-    state_code="UPDATE_AVAILABLE"
-    has_changes=true
   else
     cur_b=$(grep '^BACKEND_IMAGE=' release.env | cut -d= -f2-)
     cur_f=$(grep '^FRONTEND_IMAGE=' release.env | cut -d= -f2-)
     if ! verify_service_image release.env backend "$cur_b" || ! verify_service_image release.env frontend "$cur_f"; then
       state_code="NEEDS_REVIEW"
       status_msg="Los contenedores activos no coinciden con release.env. Requiere revisión por SSH."
+    elif ! cmp -s release.env "$CAND_DIR/release.env"; then
+      state_code="UPDATE_AVAILABLE"
+      has_changes=true
     fi
   fi
 
@@ -326,6 +329,20 @@ fs.writeFileSync(out, JSON.stringify({
     write_apply_result false false "Archivo de imágenes inválido."
     exit 1
   fi
+  fetch_develop_artifacts "$work"
+  if ! cmp -s "$work/release.env" "$candidate" ||
+     ! cmp -s "$work/compose.deploy.yml" compose.deploy.yml ||
+     ! cmp -s "$work/meta.json" "$CAND_DIR/meta.json"; then
+    write_apply_result false false "Cambió la versión disponible. Volvé a consultar." ""
+    exit 1
+  fi
+  for component in backend frontend; do
+    expected=$(grep "^${component^^}_IMAGE=" release.env | cut -d= -f2-)
+    if ! verify_service_image release.env "$component" "$expected"; then
+      write_apply_result false true "La versión activa requiere revisión por SSH." ""
+      exit 1
+    fi
+  done
   compose "$candidate" config --quiet
 
   write_stage "$STAGE_FILE" "PULLING" "Descargando imágenes Docker verificadas..."

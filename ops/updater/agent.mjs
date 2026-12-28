@@ -71,8 +71,23 @@ function validateAllowedKeys(obj, allowed) {
   return keys.every((k) => allowed.includes(k));
 }
 
-async function triggerExecutor() {
-  await pExecFile('systemctl', ['start', '--no-block', EXEC_UNIT], { timeout: 5000 });
+async function triggerExecutor(job, retries = 3) {
+  try {
+    await pExecFile('systemctl', ['start', '--no-block', EXEC_UNIT], { timeout: 5000 });
+  } catch (err) {
+    if (store.cancelPending(job)) throw err;
+    return;
+  }
+  // systemd may coalesce a start with a oneshot that is still finishing.
+  setTimeout(async () => {
+    if (!store.isPending(job.jobId)) return;
+    try {
+      if (retries > 0) await triggerExecutor(job, retries - 1);
+      else store.cancelPending(job);
+    } catch {
+      console.error('Executor activation failed for job', job.jobId);
+    }
+  }, 2500).unref();
 }
 
 const server = http.createServer(async (req, res) => {
@@ -118,7 +133,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
       try {
-        await triggerExecutor();
+        await triggerExecutor(result.job);
       } catch {
         return sendJson(res, 503, {
           error: 'No se pudo iniciar el servicio ejecutor en el host.',
@@ -147,7 +162,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (!result.deduplicated) {
         try {
-          await triggerExecutor();
+          await triggerExecutor(result.job);
         } catch {
           return sendJson(res, 503, {
             error: 'No se pudo iniciar el servicio ejecutor en el host.',

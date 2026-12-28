@@ -170,6 +170,30 @@ export function createUpdaterStore({
     return fs.readdirSync(inboxDir).some((name) => name.endsWith('.json'));
   }
 
+  function isPending(jobId) {
+    return ID_PATTERN.test(jobId) && fs.existsSync(path.join(inboxDir, `${jobId}.json`));
+  }
+
+  function cancelPending(job) {
+    if (!ID_PATTERN.test(job.jobId)) throw new Error('Invalid job ID');
+    try {
+      fs.unlinkSync(path.join(inboxDir, `${job.jobId}.json`));
+    } catch (err) {
+      if (err.code === 'ENOENT') return false;
+      throw err;
+    }
+    const now = new Date(nowFn()).toISOString();
+    atomicWriteJson(acceptedFile, {
+      ...job,
+      status: 'FAILED',
+      stage: 'FAILED',
+      message: 'No se pudo iniciar el servicio ejecutor.',
+      updatedAt: now,
+      finishedAt: now,
+    });
+    return true;
+  }
+
   function createCheckJob({ requestedBy, auditId }) {
     ensureAgentDirs();
     const userId = Number(requestedBy?.id);
@@ -391,6 +415,8 @@ export function createUpdaterStore({
   }
 
   return {
+    isPending,
+    cancelPending,
     getStatus,
     getJob: getPublicJob,
     loadPublicStatus,

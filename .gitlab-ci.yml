@@ -18,7 +18,9 @@ verify:
     - npm --prefix backend run db:generate
     - npm run typecheck
     - npm test
-    - bash -n ops/updater/actualizar.sh ops/updater/executor.sh
+    - bash -n ops/updater/actualizar.sh
+    - bash -n ops/updater/executor.sh
+    - bash tests/updater-executor.sh
 
 images:
   stage: package
