@@ -84,6 +84,7 @@ import {
 } from './controllers/quoteController.js';
 import { registerProjectFinanceRoutes } from './routes/projectFinanceRoutes.js';
 import { registerDolibarrRoutes } from './routes/dolibarrRoutes.js';
+import { registerAdminUpdateRoutes } from './routes/adminUpdateRoutes.js';
 import { getJwtSecret, requireAuth, requireRole } from './middleware/auth.js';
 
 getJwtSecret();
@@ -208,6 +209,7 @@ app.delete('/api/activities/:id', requireAuth, deleteActivity);
 // Proyectos, finanzas y comisiones + Dolibarr
 registerProjectFinanceRoutes(app);
 registerDolibarrRoutes(app);
+registerAdminUpdateRoutes(app);
 
 // Auditoría y gobierno
 app.get('/api/audit/export', requireAuth, requireRole('ADMIN', 'PM'), exportAuditCsv);

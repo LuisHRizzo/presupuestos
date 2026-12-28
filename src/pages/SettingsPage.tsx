@@ -7,10 +7,13 @@ import { SettingsGeneralTab } from '../components/settings/SettingsGeneralTab';
 import { SettingsSuppliersTab } from '../components/settings/SettingsSuppliersTab';
 import { SettingsUsersTab } from '../components/settings/SettingsUsersTab';
 import { SettingsDolibarrTab } from '../components/settings/SettingsDolibarrTab';
+import { SettingsUpdatesTab } from '../components/settings/SettingsUpdatesTab';
 
 export function SettingsPage() {
   const { config, isAdmin, refreshConfig } = useAuth();
-  const [tab, setTab] = useState<'general' | 'suppliers' | 'users' | 'dolibarr'>('general');
+  const [tab, setTab] = useState<'general' | 'suppliers' | 'users' | 'dolibarr' | 'updates'>(
+    'general',
+  );
   const [activeSupplierCount, setActiveSupplierCount] = useState(0);
   const [userCount, setUserCount] = useState(0);
 
@@ -82,6 +85,18 @@ export function SettingsPage() {
             Dolibarr CRM
           </button>
         )}
+        {isAdmin && (
+          <button
+            onClick={() => setTab('updates')}
+            className={`border-b-2 px-4 py-2 text-sm font-semibold ${
+              tab === 'updates'
+                ? 'border-[#00a3e0] text-[#112240]'
+                : 'border-transparent text-slate-500'
+            }`}
+          >
+            Actualizaciones
+          </button>
+        )}
       </div>
 
       {tab === 'general' && (
@@ -96,6 +111,7 @@ export function SettingsPage() {
           onSuppliersSynced={loadCounts}
         />
       )}
+      {tab === 'updates' && isAdmin && <SettingsUpdatesTab />}
     </div>
   );
 }

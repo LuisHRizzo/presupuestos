@@ -1,0 +1,26 @@
+[Unit]
+Description=IOTEK Presupuestos DEV Web Updater Agent (Unprivileged Unix Socket)
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=presupuestos-updater
+Group=presupuestos-updater
+RuntimeDirectory=presupuestos-updater
+RuntimeDirectoryMode=0750
+StateDirectory=presupuestos-updater
+StateDirectoryMode=0750
+Environment=UPDATER_SOCKET_PATH=/run/presupuestos-updater/updater.sock
+Environment=UPDATER_STATE_DIR=/var/lib/presupuestos-updater
+ExecStart=/usr/bin/node /usr/local/lib/presupuestos-updater/agent.mjs
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/presupuestos-updater /var/lib/presupuestos-updater
+
+[Install]
+WantedBy=multi-user.target

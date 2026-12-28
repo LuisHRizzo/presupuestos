@@ -1,0 +1,7 @@
+services:
+  backend:
+    environment:
+      WEB_UPDATER_ENABLED: 'true'
+      UPDATER_SOCKET_PATH: /run/presupuestos-updater/updater.sock
+    volumes:
+      - /run/presupuestos-updater:/run/presupuestos-updater:ro

@@ -1,0 +1,16 @@
+[Unit]
+Description=IOTEK Presupuestos DEV Web Updater Privileged Executor
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=UPDATER_STATE_DIR=/var/lib/presupuestos-updater
+Environment=UPDATER_DEPLOY_DIR=/opt/iotek/presupuestos
+Environment=UPDATER_SCRIPT=/usr/local/lib/presupuestos-updater/actualizar.sh
+Environment=GITLAB_TOKEN_FILE=/etc/presupuestos-updater/gitlab.token
+Environment=DOCKER_CONFIG=/etc/presupuestos-updater/docker
+ExecStart=/usr/local/lib/presupuestos-updater/executor.sh
+StandardOutput=journal
+StandardError=journal
