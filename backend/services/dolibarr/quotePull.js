@@ -91,7 +91,7 @@ export function mapDolibarrProposalLine(
     codigo,
     descripcion,
     marca: null,
-    unidad: matchedProduct?.unidad || matchedService?.unidad || 'u',
+    unidad: matchedService?.unidad || 'u',
     optionGroup: null,
     costoBaseUsd: Number(matchedProduct?.costoBaseUsd ?? matchedService?.costoBaseUsd ?? 0),
     referenceMarkupPct: null,
@@ -125,9 +125,9 @@ export async function pullQuotesFromDolibarr({ userId }) {
     }),
     prisma.product.findMany({
       where: { dolibarrId: { not: null } },
-      select: { id: true, dolibarrId: true, codigo: true, unidad: true, costoBaseUsd: true },
+      select: { id: true, dolibarrId: true, codigo: true, costoBaseUsd: true },
     }),
-    prisma.service.findMany({
+    prisma.serviceItem.findMany({
       where: { dolibarrId: { not: null } },
       select: { id: true, dolibarrId: true, codigo: true, unidad: true, costoBaseUsd: true },
     }),

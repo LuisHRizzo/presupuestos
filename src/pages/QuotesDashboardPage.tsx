@@ -217,12 +217,6 @@ export function QuotesDashboardPage() {
         </select>
       </div>
 
-      {dolibarrError && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
-          {dolibarrError}
-        </div>
-      )}
-
       {/* Tabla */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
