@@ -256,11 +256,12 @@ export function SettingsDolibarrTab({
                   fetched: number;
                   created: number;
                   updated: number;
+                  restored?: number;
                   skipped: Array<{ ref: string; reason: string }>;
                 }>('/api/dolibarr/projects/sync-pull', {});
                 return `Proyectos importados (${res.fetched} en Dolibarr): +${res.created} nuevos, ${res.updated} vinculados/actualizados${
-                  res.skipped.length > 0 ? `, ${res.skipped.length} omitidos` : ''
-                }.`;
+                  res.restored ? `, ${res.restored} restaurados de papelera` : ''
+                }${res.skipped.length > 0 ? `, ${res.skipped.length} omitidos` : ''}.`;
               }, 'Error importando proyectos')
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#29A8DC] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2295c4] disabled:opacity-50"

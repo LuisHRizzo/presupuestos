@@ -114,6 +114,9 @@ export async function pullInvoicesFromDolibarr({ userId, projectId = null }) {
             ivaRatePct,
             totalAmount,
             ...(supplierId ? { supplierId } : {}),
+            ...(existing.deletedAt
+              ? { deletedAt: null, deletedById: null, deletionReason: null }
+              : {}),
             dolibarrSyncedAt: new Date(),
           },
         });

@@ -198,7 +198,7 @@ export async function syncPullProjectsHandler(req, res) {
     await logAudit(req, {
       action: 'SYNC',
       entityType: 'PROJECT',
-      summary: `${req.user.nombre} importó proyectos desde Dolibarr (+${result.created} nuevos, ${result.updated} actualizados, ${result.skipped.length} omitidos)`,
+      summary: `${req.user.nombre} importó proyectos desde Dolibarr (+${result.created} nuevos, ${result.updated} actualizados${result.restored ? `, ${result.restored} restaurados` : ''}, ${result.skipped.length} omitidos)`,
     });
 
     res.json(result);

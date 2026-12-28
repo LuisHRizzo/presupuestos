@@ -170,6 +170,7 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
 
   let created = 0;
   let updated = 0;
+  let restored = 0;
   const skipped = [];
   const now = new Date();
 
@@ -232,11 +233,12 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
     let localProject = await prisma.project.findUnique({ where: { dolibarrId } });
     if (!localProject && ref) {
       localProject = await prisma.project.findFirst({
-        where: { deletedAt: null, code: { equals: ref, mode: 'insensitive' } },
+        where: { code: { equals: ref, mode: 'insensitive' } },
       });
     }
 
     if (localProject) {
+      const wasDeleted = Boolean(localProject.deletedAt);
       await prisma.project.update({
         where: { id: localProject.id },
         data: {
@@ -245,9 +247,15 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
           description: localProject.description || description,
           startDate: localProject.startDate || startDate,
           targetEndDate: localProject.targetEndDate || targetEndDate,
+          ...(wasDeleted ? { deletedAt: null, deletedById: null, deletionReason: null } : {}),
         },
       });
-      updated += 1;
+      if (wasDeleted) {
+        await syncDefaultProjectCommissions(localProject.id);
+        restored += 1;
+      } else {
+        updated += 1;
+      }
     } else {
       let code = ref || `DOL-${dolibarrId}`;
       const codeTaken = await prisma.project.findUnique({ where: { code } });
@@ -274,7 +282,7 @@ export async function pullProjectsFromDolibarr(defaultPmId) {
     }
   }
 
-  return { fetched: remoteProjects.length, created, updated, skipped };
+  return { fetched: remoteProjects.length, created, updated, restored, skipped };
 }
 
 export async function pushQuoteToDolibarr(quoteId) {
