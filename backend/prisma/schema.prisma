@@ -595,12 +595,14 @@ model ProjectTask {
   progressPct     Int           @default(0)
   estimatedHours  Float         @default(0)
   loggedHours     Float         @default(0)
-  order           Int           @default(0)
-  dolibarrId      Int?          @unique
+  order            Int           @default(0)
+  dolibarrId       Int?
   dolibarrSyncedAt DateTime?
-  timeLogs        TaskTimeLog[]
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  timeLogs         TaskTimeLog[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([dolibarrId])
 }
 
 model TaskTimeLog {
