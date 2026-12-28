@@ -96,74 +96,100 @@ export async function getProjectFinance(req, res) {
 export async function getFinanceOverview(req, res) {
   try {
     const scope = projectScopeForUser(req.user);
-    const [config, projects, pendingClientInvoices, pendingSupplierInvoices, duePeriods] =
-      await Promise.all([
-        prisma.systemConfig.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } }),
-        prisma.project.findMany({
-          where: scope,
-          include: {
-            client: { select: { id: true, nombre: true } },
-            invoices: { where: { deletedAt: null } },
-            expenses: true,
-            subscriptions: { include: { periods: true } },
+    const [
+      config,
+      projects,
+      pendingClientInvoices,
+      pendingSupplierInvoices,
+      duePeriods,
+      generalInvoices,
+      generalExpenses,
+    ] = await Promise.all([
+      prisma.systemConfig.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } }),
+      prisma.project.findMany({
+        where: scope,
+        include: {
+          client: { select: { id: true, nombre: true } },
+          invoices: { where: { deletedAt: null } },
+          expenses: true,
+          subscriptions: { include: { periods: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      prisma.projectInvoice.findMany({
+        where: {
+          deletedAt: null,
+          project: scope,
+          direction: 'EMITIDA',
+          status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
+        },
+        include: {
+          project: {
+            select: { id: true, code: true, name: true, client: { select: { nombre: true } } },
           },
-          orderBy: { updatedAt: 'desc' },
-        }),
-        prisma.projectInvoice.findMany({
-          where: {
-            deletedAt: null,
-            project: scope,
-            direction: 'EMITIDA',
-            status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
+        },
+        orderBy: { dueDate: 'asc' },
+        take: 25,
+      }),
+      prisma.projectInvoice.findMany({
+        where: {
+          deletedAt: null,
+          direction: 'RECIBIDA',
+          status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
+          OR: [{ project: scope }, { projectId: null }],
+        },
+        include: {
+          project: { select: { id: true, code: true, name: true } },
+          supplier: { select: { id: true, nombre: true } },
+          assignedUser: { select: { id: true, nombre: true } },
+        },
+        orderBy: { dueDate: 'asc' },
+        take: 25,
+      }),
+      prisma.subscriptionPeriod.findMany({
+        where: {
+          status: 'PENDIENTE',
+          subscription: { project: scope },
+          dueDate: {
+            lte: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59),
           },
-          include: {
-            project: {
-              select: { id: true, code: true, name: true, client: { select: { nombre: true } } },
-            },
-          },
-          orderBy: { dueDate: 'asc' },
-          take: 25,
-        }),
-        prisma.projectInvoice.findMany({
-          where: {
-            deletedAt: null,
-            project: scope,
-            direction: 'RECIBIDA',
-            status: { in: ['PENDIENTE', 'PARCIAL', 'VENCIDA'] },
-          },
-          include: {
-            project: { select: { id: true, code: true, name: true } },
-            supplier: { select: { id: true, nombre: true } },
-          },
-          orderBy: { dueDate: 'asc' },
-          take: 25,
-        }),
-        prisma.subscriptionPeriod.findMany({
-          where: {
-            status: 'PENDIENTE',
-            subscription: { project: scope },
-            dueDate: {
-              lte: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59),
-            },
-          },
-          include: {
-            subscription: {
-              include: {
-                project: {
-                  select: {
-                    id: true,
-                    code: true,
-                    name: true,
-                    client: { select: { nombre: true } },
-                  },
+        },
+        include: {
+          subscription: {
+            include: {
+              project: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                  client: { select: { nombre: true } },
                 },
               },
             },
           },
-          orderBy: { dueDate: 'asc' },
-          take: 30,
-        }),
-      ]);
+        },
+        orderBy: { dueDate: 'asc' },
+        take: 30,
+      }),
+      prisma.projectInvoice.findMany({
+        where: { deletedAt: null, projectId: null },
+        include: {
+          supplier: { select: { id: true, nombre: true } },
+          assignedUser: { select: { id: true, nombre: true } },
+          user: { select: { id: true, nombre: true } },
+        },
+        orderBy: [{ issueDate: 'desc' }, { id: 'desc' }],
+      }),
+      prisma.projectExpense.findMany({
+        where: { projectId: null },
+        include: {
+          supplier: { select: { id: true, nombre: true } },
+          assignedUser: { select: { id: true, nombre: true } },
+          user: { select: { id: true, nombre: true } },
+        },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
 
     const defaultUsdRate = config.defaultUsdRate || 1200;
 
@@ -177,8 +203,17 @@ export async function getFinanceOverview(req, res) {
       summaryUsd: computeSummaryInCurrency(p, 'USD', defaultUsdRate),
     }));
 
-    const sumSummaries = (key, curr) =>
-      projectRows.reduce(
+    const generalPseudoProject = {
+      invoices: generalInvoices,
+      expenses: generalExpenses,
+      iibbRatePct: 0,
+      gananciasRatePct: 0,
+    };
+    const generalSummaryArs = computeSummaryInCurrency(generalPseudoProject, 'ARS', defaultUsdRate);
+    const generalSummaryUsd = computeSummaryInCurrency(generalPseudoProject, 'USD', defaultUsdRate);
+
+    const sumSummaries = (key, curr, extraSummary) => {
+      const base = projectRows.reduce(
         (acc, r) => ({
           invoicedNet: round2(acc.invoicedNet + r[key].invoicedNet),
           purchasesNet: round2(acc.purchasesNet + r[key].purchasesNet),
@@ -202,15 +237,26 @@ export async function getFinanceOverview(req, res) {
           realNetResult: 0,
         },
       );
+      return {
+        ...base,
+        purchasesNet: round2(base.purchasesNet + extraSummary.purchasesNet),
+        informalExpenses: round2(base.informalExpenses + extraSummary.informalExpenses),
+        ivaBalance: round2(base.ivaBalance + extraSummary.ivaBalance),
+        iibbBalance: round2(base.iibbBalance + extraSummary.iibbBalance),
+        realNetResult: round2(base.realNetResult + extraSummary.realNetResult),
+      };
+    };
 
     res.json({
       defaultUsdRate,
-      totalsArs: sumSummaries('summaryArs', 'ARS'),
-      totalsUsd: sumSummaries('summaryUsd', 'USD'),
+      totalsArs: sumSummaries('summaryArs', 'ARS', generalSummaryArs),
+      totalsUsd: sumSummaries('summaryUsd', 'USD', generalSummaryUsd),
       projects: projectRows,
       pendingClientInvoices,
       pendingSupplierInvoices,
       dueSubscriptionPeriods: duePeriods,
+      generalInvoices,
+      generalExpenses,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

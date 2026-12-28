@@ -231,6 +231,8 @@ model User {
   approvedQuotes       Quote[]              @relation("QuoteManagerApprover")
   createdDeliveryNotes DeliveryNote[]       @relation("DeliveryNoteCreator")
   projectCommissions ProjectCommission[]
+  assignedInvoices     ProjectInvoice[]     @relation("InvoiceAssignedUser")
+  assignedExpenses     ProjectExpense[]     @relation("ExpenseAssignedUser")
 }
 
 // Clientes (CRM)
@@ -681,8 +683,10 @@ model DeliveryNoteItem {
 
 model ProjectInvoice {
   id                   Int                 @id @default(autoincrement())
-  projectId            Int
-  project              Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId            Int?
+  project              Project?            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedUserId       Int?
+  assignedUser         User?               @relation("InvoiceAssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
   direction            InvoiceDirection
   invoiceType          InvoiceType         @default(FACTURA_A)
   number               String
@@ -725,12 +729,15 @@ model ProjectInvoice {
   updatedAt            DateTime            @updatedAt
 
   @@unique([direction, dolibarrId])
+  @@index([assignedUserId])
 }
 
 model ProjectExpense {
   id           Int             @id @default(autoincrement())
-  projectId    Int
-  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId    Int?
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedUserId Int?
+  assignedUser   User?           @relation("ExpenseAssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
   category     ExpenseCategory @default(OTRO)
   description  String
   date         DateTime        @default(now())
@@ -749,6 +756,8 @@ model ProjectExpense {
   dolibarrDocSyncedAt DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
+
+  @@index([assignedUserId])
 }
 
 model ProjectSubscription {

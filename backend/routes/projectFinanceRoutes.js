@@ -47,6 +47,10 @@ import {
   updateProjectCommissionOption,
 } from '../controllers/commissionController.js';
 import {
+  createGeneralExpense,
+  createGeneralInvoice,
+} from '../controllers/generalFinanceController.js';
+import {
   uploadInvoiceAttachment,
   downloadInvoiceAttachment,
   deleteInvoiceAttachment,
@@ -136,6 +140,18 @@ export function registerProjectFinanceRoutes(app) {
 
   // Contabilidad, impuestos y abonos
   app.get('/api/finance/overview', requireAuth, requireRole('ADMIN', 'PM'), getFinanceOverview);
+  app.post(
+    '/api/finance/general-invoices',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    createGeneralInvoice,
+  );
+  app.post(
+    '/api/finance/general-expenses',
+    requireAuth,
+    requireRole('ADMIN', 'PM'),
+    createGeneralExpense,
+  );
   app.get('/api/projects/:id/finance', requireAuth, requireRole('ADMIN', 'PM'), getProjectFinance);
   app.post('/api/projects/:id/invoices', requireAuth, requireRole('ADMIN', 'PM'), createInvoice);
   app.patch('/api/invoices/:invoiceId', requireAuth, requireRole('ADMIN', 'PM'), updateInvoice);

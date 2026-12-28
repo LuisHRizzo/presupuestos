@@ -259,9 +259,20 @@ export async function pushInvoiceToDolibarr(invoiceId) {
     include: {
       project: { include: { client: true } },
       supplier: true,
+      assignedUser: { select: { id: true, nombre: true } },
     },
   });
   if (!invoice || invoice.deletedAt) throw new Error('Factura no encontrada.');
+
+  const scopeLabel =
+    invoice.project?.code ||
+    `Gastos Generales${invoice.assignedUser?.nombre ? ` - ${invoice.assignedUser.nombre}` : ''}`;
+  const notePrivate = [
+    invoice.assignedUser?.nombre ? `Asignado a: ${invoice.assignedUser.nombre}` : '',
+    invoice.notes || '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   let dolibarrId = invoice.dolibarrId;
   let remoteDoc = null;
@@ -289,7 +300,7 @@ export async function pushInvoiceToDolibarr(invoiceId) {
       date: dateSec,
       ...(dueSec ? { date_lim_reglement: dueSec } : {}),
       ref_client: sanitizeForLatin1(invoice.number),
-      note_private: sanitizeForLatin1(invoice.notes || ''),
+      note_private: sanitizeForLatin1(notePrivate),
       multicurrency_code: invoice.currency === 'ARS' ? 'ARS' : 'USD',
       ...(projectDolibarrId ? { fk_project: projectDolibarrId } : {}),
     };
@@ -310,7 +321,7 @@ export async function pushInvoiceToDolibarr(invoiceId) {
           method: 'POST',
           body: {
             desc: sanitizeForLatin1(
-              `${invoice.invoiceType} ${invoice.number} (${invoice.project.code}) - IVA ${line.ratePct}%`,
+              `${invoice.invoiceType} ${invoice.number} (${scopeLabel}) - IVA ${line.ratePct}%`,
             ),
             subprice: Number(line.netAmount) || 0,
             qty: 1,
@@ -337,7 +348,7 @@ export async function pushInvoiceToDolibarr(invoiceId) {
       ref_supplier: sanitizeForLatin1(invoice.number),
       date: dateSec,
       ...(dueSec ? { date_echeance: dueSec } : {}),
-      note_private: sanitizeForLatin1(invoice.notes || ''),
+      note_private: sanitizeForLatin1(notePrivate),
       multicurrency_code: invoice.currency === 'ARS' ? 'ARS' : 'USD',
       ...(projectDolibarrId ? { fk_project: projectDolibarrId } : {}),
     };
@@ -361,7 +372,7 @@ export async function pushInvoiceToDolibarr(invoiceId) {
           method: 'POST',
           body: {
             desc: sanitizeForLatin1(
-              `${invoice.invoiceType} ${invoice.number} (${invoice.project.code}) - IVA ${line.ratePct}%`,
+              `${invoice.invoiceType} ${invoice.number} (${scopeLabel}) - IVA ${line.ratePct}%`,
             ),
             pu_ht: Number(line.netAmount) || 0,
             qty: 1,

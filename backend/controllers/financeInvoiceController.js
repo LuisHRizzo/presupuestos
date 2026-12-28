@@ -5,7 +5,7 @@ import { assertProjectUnlocked, requireCriticalConfirmation } from '../lib/secur
 import { createInvoiceSchema, updateInvoiceSchema } from '../lib/financeHelpers.js';
 import { pushInvoiceToDolibarr, runAutoSyncToDolibarr } from '../services/dolibarrService.js';
 
-function computeInvoiceFinancials(d, existing = null) {
+export function computeInvoiceFinancials(d, existing = null) {
   const hasBreakdown = d.ivaBreakdown !== undefined;
   const rawBreakdown = hasBreakdown
     ? Array.isArray(d.ivaBreakdown)
@@ -147,7 +147,7 @@ export async function updateInvoice(req, res) {
     const existing = await prisma.projectInvoice.findUnique({ where: { id: invoiceId } });
     if (!existing || existing.deletedAt)
       return res.status(404).json({ error: 'Factura no encontrada.' });
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
 
     const parsed = updateInvoiceSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -208,6 +208,7 @@ export async function updateInvoice(req, res) {
         include: {
           supplier: { select: { id: true, nombre: true } },
           user: { select: { id: true, nombre: true } },
+          assignedUser: { select: { id: true, nombre: true } },
         },
       });
 
@@ -248,7 +249,7 @@ export async function deleteInvoice(req, res) {
     const existing = await prisma.projectInvoice.findUnique({ where: { id: invoiceId } });
     if (!existing || existing.deletedAt)
       return res.status(404).json({ error: 'Factura no encontrada.' });
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
 
     const conf = await requireCriticalConfirmation(req, res);
     if (!conf) return;

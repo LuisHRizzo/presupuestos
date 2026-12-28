@@ -16,6 +16,7 @@ import { pushInvoiceToDolibarr } from '../services/dolibarrService.js';
 
 async function canReadProjectAttachment(req, projectId) {
   if (req.user?.role === 'ADMIN' || req.user?.role === 'PM') return true;
+  if (!projectId) return false;
   const project = await prisma.project.findFirst({
     where: {
       id: projectId,
@@ -39,7 +40,7 @@ export async function uploadInvoiceAttachment(req, res) {
     if (!existing || existing.deletedAt) {
       return res.status(404).json({ error: 'Factura no encontrada.' });
     }
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
     if (!req.file) return res.status(400).json({ error: 'Falta el archivo adjunto.' });
 
     const saved = await saveAttachmentBuffer('invoices', existing.id, req.file);
@@ -126,7 +127,7 @@ export async function deleteInvoiceAttachment(req, res) {
     if (!existing || existing.deletedAt) {
       return res.status(404).json({ error: 'Factura no encontrada.' });
     }
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
 
     await deleteAttachmentFile(existing.attachmentPath);
     const updated = await prisma.projectInvoice.update({
@@ -155,7 +156,7 @@ export async function uploadExpenseAttachment(req, res) {
       include: { project: { select: { id: true, dolibarrId: true } } },
     });
     if (!existing) return res.status(404).json({ error: 'Gasto no encontrado.' });
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
     if (!req.file) return res.status(400).json({ error: 'Falta el archivo adjunto.' });
 
     const saved = await saveAttachmentBuffer('expenses', existing.id, req.file);
@@ -235,7 +236,7 @@ export async function deleteExpenseAttachment(req, res) {
 
     const existing = await prisma.projectExpense.findUnique({ where: { id: expenseId } });
     if (!existing) return res.status(404).json({ error: 'Gasto no encontrado.' });
-    if (!(await assertProjectUnlocked(existing.projectId, res))) return;
+    if (existing.projectId && !(await assertProjectUnlocked(existing.projectId, res))) return;
 
     await deleteAttachmentFile(existing.attachmentPath);
     const updated = await prisma.projectExpense.update({

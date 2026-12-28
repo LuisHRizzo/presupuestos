@@ -60,7 +60,8 @@ export function AuditTrashView({ trash, onSelectRestore }: AuditTrashViewProps) 
               >
                 <div>
                   <div className="font-bold text-[#112240]">
-                    {inv.number} ({inv.project.code}) · {formatMoney(inv.totalAmount, inv.currency)}
+                    {inv.number} ({inv.project?.code || 'Gastos Generales'}) ·{' '}
+                    {formatMoney(inv.totalAmount, inv.currency)}
                   </div>
                   <div className="text-slate-500">
                     Eliminada: {formatDate(inv.deletedAt)} · Motivo: {inv.deletionReason || '-'}

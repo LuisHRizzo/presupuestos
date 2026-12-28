@@ -18,7 +18,9 @@ export interface InvoiceVatLine {
 
 export interface ProjectInvoice {
   id: number;
-  projectId: number;
+  projectId: number | null;
+  assignedUserId?: number | null;
+  assignedUser?: { id: number; nombre: string } | null;
   direction: InvoiceDirection;
   invoiceType: InvoiceType;
   number: string;
@@ -57,7 +59,9 @@ export interface ProjectInvoice {
 
 export interface ProjectExpense {
   id: number;
-  projectId: number;
+  projectId: number | null;
+  assignedUserId?: number | null;
+  assignedUser?: { id: number; nombre: string } | null;
   category: ExpenseCategory;
   description: string;
   date: string;
@@ -196,8 +200,10 @@ export interface FinanceOverviewResponse {
     project: { id: number; code: string; name: string; client: { nombre: string } };
   })[];
   pendingSupplierInvoices: (ProjectInvoice & {
-    project: { id: number; code: string; name: string };
+    project: { id: number; code: string; name: string } | null;
   })[];
+  generalInvoices?: ProjectInvoice[];
+  generalExpenses?: ProjectExpense[];
   dueSubscriptionPeriods: (SubscriptionPeriod & {
     subscription: ProjectSubscription & {
       project: { id: number; code: string; name: string; client: { nombre: string } };
@@ -247,6 +253,6 @@ export interface TrashResponse {
     totalAmount: number;
     deletedAt: string;
     deletionReason: string | null;
-    project: { id: number; code: string; name: string };
+    project: { id: number; code: string; name: string } | null;
   }[];
 }

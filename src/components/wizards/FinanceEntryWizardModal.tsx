@@ -41,10 +41,12 @@ export function FinanceEntryWizardModal({
   const [mode, setMode] = useState<EntryMode>('EMITIDA');
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [users, setUsers] = useState<{ id: number; nombre: string }[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const [projectId, setProjectId] = useState<number | ''>(fixedProjectId ?? '');
+  const [projectId, setProjectId] = useState<number | 'GENERAL' | ''>(fixedProjectId ?? '');
+  const [assignedUserId, setAssignedUserId] = useState<number | ''>('');
   const [currency, setCurrency] = useState<Currency>('ARS');
   const [exchangeRate, setExchangeRate] = useState(String(defaultUsdRate));
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -61,6 +63,7 @@ export function FinanceEntryWizardModal({
     setStep(1);
     setError('');
     setProjectId(fixedProjectId ?? '');
+    setAssignedUserId('');
     setCurrency('ARS');
     setExchangeRate(String(defaultUsdRate));
     setDate(new Date().toISOString().slice(0, 10));
@@ -73,10 +76,14 @@ export function FinanceEntryWizardModal({
     Promise.all([
       fixedProjectId ? Promise.resolve([]) : api.get<ProjectSummary[]>('/api/projects'),
       api.get<Supplier[]>('/api/suppliers'),
+      fixedProjectId
+        ? Promise.resolve([])
+        : api.get<{ id: number; nombre: string }[]>('/api/opportunities/owners').catch(() => []),
     ])
-      .then(([pRes, sRes]) => {
+      .then(([pRes, sRes, uRes]) => {
         setProjects(pRes);
         setSuppliers(sRes);
+        setUsers(uRes);
       })
       .catch(() => {});
   }, [open, fixedProjectId, defaultUsdRate]);
@@ -93,9 +100,14 @@ export function FinanceEntryWizardModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProjectId = fixedProjectId || projectId;
-    if (!targetProjectId) {
-      setError('Seleccioná un proyecto.');
+    const isGeneral = !fixedProjectId && projectId === 'GENERAL';
+    const targetProjectId = fixedProjectId || (isGeneral ? null : projectId);
+    if (!isGeneral && !targetProjectId) {
+      setError('Seleccioná un proyecto o Gastos Generales.');
+      return;
+    }
+    if (isGeneral && !assignedUserId) {
+      setError('Seleccioná el usuario asignado al gasto general.');
       return;
     }
 
@@ -103,45 +115,49 @@ export function FinanceEntryWizardModal({
     setError('');
     try {
       if (mode === 'GASTO') {
-        const created = await api.post<{ id: number }>(
-          `/api/projects/${targetProjectId}/expenses`,
-          {
-            category: expCategory,
-            description: expDesc.trim(),
-            date,
-            currency,
-            exchangeRate: Number(exchangeRate) || defaultUsdRate,
-            amount: Number(expAmount),
-          },
-        );
+        const endpoint = isGeneral
+          ? '/api/finance/general-expenses'
+          : `/api/projects/${targetProjectId}/expenses`;
+        const created = await api.post<{ id: number }>(endpoint, {
+          category: expCategory,
+          description: expDesc.trim(),
+          date,
+          currency,
+          exchangeRate: Number(exchangeRate) || defaultUsdRate,
+          amount: Number(expAmount),
+          ...(isGeneral ? { assignedUserId: Number(assignedUserId) } : {}),
+        });
         if (attachmentFile) {
           await uploadFinanceAttachment('expenses', created.id, attachmentFile);
         }
       } else {
-        const created = await api.post<{ id: number }>(
-          `/api/projects/${targetProjectId}/invoices`,
-          {
-            direction: mode,
-            invoiceType: invoiceForm.invoiceType,
-            number: invoiceForm.number.trim(),
-            issueDate: date,
-            status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
-            paidAt: invoiceForm.alreadyPaid ? new Date().toLocaleDateString('en-CA') : null,
-            supplierId:
-              mode === 'RECIBIDA' && invoiceForm.supplierId ? invoiceForm.supplierId : null,
-            currency,
-            exchangeRate: Number(exchangeRate) || defaultUsdRate,
-            netAmount: vatSummary.netAmount,
-            ivaRatePct: vatSummary.effectiveRatePct,
-            ivaAmount: vatSummary.ivaAmount,
-            ivaBreakdown: vatSummary.breakdown,
-            retencionesIva: Number(invoiceForm.retIva) || 0,
-            percepcionesIva: Number(invoiceForm.perIva) || 0,
-            retencionesIibb: Number(invoiceForm.retIibb) || 0,
-            percepcionesIibb: Number(invoiceForm.perIibb) || 0,
-            retencionesGanancias: Number(invoiceForm.retGan) || 0,
-          },
-        );
+        const endpoint = isGeneral
+          ? '/api/finance/general-invoices'
+          : `/api/projects/${targetProjectId}/invoices`;
+        const created = await api.post<{ id: number }>(endpoint, {
+          direction: isGeneral ? 'RECIBIDA' : mode,
+          invoiceType: invoiceForm.invoiceType,
+          number: invoiceForm.number.trim(),
+          issueDate: date,
+          status: invoiceForm.alreadyPaid ? 'PAGADA' : 'PENDIENTE',
+          paidAt: invoiceForm.alreadyPaid ? new Date().toLocaleDateString('en-CA') : null,
+          supplierId:
+            (isGeneral || mode === 'RECIBIDA') && invoiceForm.supplierId
+              ? invoiceForm.supplierId
+              : null,
+          currency,
+          exchangeRate: Number(exchangeRate) || defaultUsdRate,
+          netAmount: vatSummary.netAmount,
+          ivaRatePct: vatSummary.effectiveRatePct,
+          ivaAmount: vatSummary.ivaAmount,
+          ivaBreakdown: vatSummary.breakdown,
+          retencionesIva: Number(invoiceForm.retIva) || 0,
+          percepcionesIva: Number(invoiceForm.perIva) || 0,
+          retencionesIibb: Number(invoiceForm.retIibb) || 0,
+          percepcionesIibb: Number(invoiceForm.perIibb) || 0,
+          retencionesGanancias: Number(invoiceForm.retGan) || 0,
+          ...(isGeneral ? { assignedUserId: Number(assignedUserId) } : {}),
+        });
         if (attachmentFile) {
           await uploadFinanceAttachment('invoices', created.id, attachmentFile);
         }
@@ -240,23 +256,59 @@ export function FinanceEntryWizardModal({
         {step === 2 && (
           <form onSubmit={handleSubmit} className="mt-4 space-y-3">
             {!fixedProjectId && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Proyecto *
-                </label>
-                <select
-                  required
-                  value={projectId}
-                  onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="">Seleccionar proyecto...</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.code} — {p.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Destino (Proyecto o Gastos Generales) *
+                  </label>
+                  <select
+                    required
+                    value={projectId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'GENERAL') {
+                        setProjectId('GENERAL');
+                        if (mode === 'EMITIDA') setMode('RECIBIDA');
+                      } else {
+                        setProjectId(val ? Number(val) : '');
+                      }
+                    }}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="">Seleccionar destino...</option>
+                    {mode !== 'EMITIDA' && (
+                      <option value="GENERAL">Gastos Generales (sin proyecto)</option>
+                    )}
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {projectId === 'GENERAL' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-600">
+                      Usuario asignado al gasto *
+                    </label>
+                    <select
+                      required
+                      value={assignedUserId}
+                      onChange={(e) =>
+                        setAssignedUserId(e.target.value ? Number(e.target.value) : '')
+                      }
+                      className="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-3 py-2 text-sm"
+                    >
+                      <option value="">Seleccionar responsable...</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
 

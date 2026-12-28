@@ -64,6 +64,7 @@ export const createInvoiceSchema = z.object({
   percepcionesIibb: z.coerce.number().min(0).default(0),
   retencionesGanancias: z.coerce.number().min(0).default(0),
   totalAmount: z.coerce.number().min(0).optional(),
+  assignedUserId: z.coerce.number().int().positive().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 
@@ -77,6 +78,7 @@ export const createExpenseSchema = z.object({
   exchangeRate: z.coerce.number().positive().default(1200),
   amount: z.coerce.number().positive('El monto debe ser mayor a 0'),
   supplierId: z.coerce.number().int().positive().nullable().optional(),
+  assignedUserId: z.coerce.number().int().positive().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 

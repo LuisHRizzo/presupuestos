@@ -4,6 +4,7 @@ import { CheckCircle2, Landmark, Plus, Repeat, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api';
 import { PROJECT_STATUS_META, formatDate, formatMoney } from '../lib/format';
 import { FinanceEntryWizardModal } from '../components/wizards/FinanceEntryWizardModal';
+import { GeneralExpensesSection } from '../components/finance/GeneralExpensesSection';
 import type { Currency, FinanceOverviewResponse } from '../types';
 
 export function FinancePage() {
@@ -180,6 +181,103 @@ export function FinancePage() {
         </div>
       )}
 
+      {/* Cobros y Pagos Pendientes */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-bold text-[#112240]">
+            Facturas Emitidas Pendientes de Cobro ({data.pendingClientInvoices.length})
+          </h3>
+          <div className="mt-3 space-y-2">
+            {data.pendingClientInvoices.length === 0 ? (
+              <div className="text-xs text-slate-400">Sin cobros pendientes.</div>
+            ) : (
+              data.pendingClientInvoices.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-xs"
+                >
+                  <div>
+                    <Link
+                      to={`/projects/${inv.project.id}`}
+                      className="font-bold text-[#112240] hover:underline"
+                    >
+                      {inv.project.code} · {inv.number}
+                    </Link>
+                    <div className="text-slate-500">
+                      {inv.project.client.nombre} · Vto: {formatDate(inv.dueDate)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[#112240]">
+                      {formatMoney(inv.totalAmount, inv.currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickMarkPaid(inv.id)}
+                      title="Marcar cobrada hoy"
+                      className="rounded p-1 text-emerald-600 hover:bg-emerald-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-bold text-[#112240]">
+            Facturas de Proveedores Pendientes de Pago ({data.pendingSupplierInvoices.length})
+          </h3>
+          <div className="mt-3 space-y-2">
+            {data.pendingSupplierInvoices.length === 0 ? (
+              <div className="text-xs text-slate-400">Sin pagos pendientes a proveedores.</div>
+            ) : (
+              data.pendingSupplierInvoices.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-xs"
+                >
+                  <div>
+                    {inv.project ? (
+                      <Link
+                        to={`/projects/${inv.project.id}`}
+                        className="font-bold text-[#112240] hover:underline"
+                      >
+                        {inv.project.code} · {inv.number}
+                      </Link>
+                    ) : (
+                      <span className="font-bold text-[#112240]">
+                        Gastos Generales · {inv.number}
+                      </span>
+                    )}
+                    <div className="text-slate-500">
+                      {inv.supplier?.nombre || inv.counterpartyName || 'Proveedor'}
+                      {inv.assignedUser?.nombre ? ` · ${inv.assignedUser.nombre}` : ''} · Vto:{' '}
+                      {formatDate(inv.dueDate)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[#112240]">
+                      {formatMoney(inv.totalAmount, inv.currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickMarkPaid(inv.id)}
+                      title="Marcar pagada hoy"
+                      className="rounded p-1 text-emerald-600 hover:bg-emerald-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Rentabilidad por Proyecto */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -247,95 +345,13 @@ export function FinancePage() {
         </div>
       </div>
 
-      {/* Cobros y Pagos Pendientes */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h3 className="text-sm font-bold text-[#112240]">
-            Facturas Emitidas Pendientes de Cobro ({data.pendingClientInvoices.length})
-          </h3>
-          <div className="mt-3 space-y-2">
-            {data.pendingClientInvoices.length === 0 ? (
-              <div className="text-xs text-slate-400">Sin cobros pendientes.</div>
-            ) : (
-              data.pendingClientInvoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-xs"
-                >
-                  <div>
-                    <Link
-                      to={`/projects/${inv.project.id}`}
-                      className="font-bold text-[#112240] hover:underline"
-                    >
-                      {inv.project.code} · {inv.number}
-                    </Link>
-                    <div className="text-slate-500">
-                      {inv.project.client.nombre} · Vto: {formatDate(inv.dueDate)}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#112240]">
-                      {formatMoney(inv.totalAmount, inv.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickMarkPaid(inv.id)}
-                      title="Marcar cobrada hoy"
-                      className="rounded p-1 text-emerald-600 hover:bg-emerald-50"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h3 className="text-sm font-bold text-[#112240]">
-            Facturas de Proveedores Pendientes de Pago ({data.pendingSupplierInvoices.length})
-          </h3>
-          <div className="mt-3 space-y-2">
-            {data.pendingSupplierInvoices.length === 0 ? (
-              <div className="text-xs text-slate-400">Sin pagos pendientes a proveedores.</div>
-            ) : (
-              data.pendingSupplierInvoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 p-2.5 text-xs"
-                >
-                  <div>
-                    <Link
-                      to={`/projects/${inv.project.id}`}
-                      className="font-bold text-[#112240] hover:underline"
-                    >
-                      {inv.project.code} · {inv.number}
-                    </Link>
-                    <div className="text-slate-500">
-                      {inv.supplier?.nombre || inv.counterpartyName || 'Proveedor'} · Vto:{' '}
-                      {formatDate(inv.dueDate)}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#112240]">
-                      {formatMoney(inv.totalAmount, inv.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickMarkPaid(inv.id)}
-                      title="Marcar pagada hoy"
-                      className="rounded p-1 text-emerald-600 hover:bg-emerald-50"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
+      <GeneralExpensesSection
+        invoices={data.generalInvoices || []}
+        expenses={data.generalExpenses || []}
+        onReload={load}
+        onError={setError}
+        onQuickMarkPaid={handleQuickMarkPaid}
+      />
 
       <FinanceEntryWizardModal
         open={showWizard}
